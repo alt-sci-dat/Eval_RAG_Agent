@@ -92,7 +92,7 @@ All Tier 1 tests are deterministic and require no API keys:
 
 ```bash
 uv run python -m pytest -m "not llm"
-# Expected: 17 passed
+# Expected: 20 passed
 ```
 
 LLM-dependent tests (marked `@pytest.mark.llm`) are skipped automatically when
