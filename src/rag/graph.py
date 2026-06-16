@@ -5,6 +5,8 @@ from typing import TypedDict
 from langchain_core.documents import Document
 from langgraph.graph import END, START, StateGraph
 
+from rag.guardrail import grade_groundedness, apply
+
 ANSWER_PROMPT = """You are a helpful assistant. Answer the question using ONLY the context below.
 If the context does not contain the answer, say you don't know.
 
@@ -35,8 +37,13 @@ def build_graph(vs, llm, settings):
         return {"answer": llm.invoke(prompt)}
 
     def grade(state: AgentState) -> AgentState:
-        # Stub; replaced by real groundedness grading in Task 6.
-        return {"groundedness": 1.0, "confident": True}
+        contexts = [d.page_content for d in state["documents"]]
+        score = grade_groundedness(llm, state["answer"], contexts)
+        confident, override = apply(score, settings.groundedness_threshold)
+        result: AgentState = {"groundedness": score, "confident": confident}
+        if override is not None:
+            result["answer"] = override
+        return result
 
     g = StateGraph(AgentState)
     g.add_node("retrieve", retrieve)
