@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    name: Tier 1 - deterministic tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv python install 3.11
+      - run: uv sync --extra dev --extra eval
+      - name: Lint
+        run: uv run ruff check .
+      - name: Run Tier 1 tests (no LLM)
+        run: uv run python -m pytest -v -m "not llm"
+
+  eval:
+    name: Tier 2 - RAGAS eval (gated)
+    needs: tests
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'push' }}
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv python install 3.11
+      - run: uv sync --extra dev --extra eval
+      - name: Skip if no API key
+        id: guard
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "No GEMINI_API_KEY secret set; skipping eval."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build index
+        if: steps.guard.outputs.run == 'true'
+        run: uv run python scripts/build_index.py
+      - name: Run RAGAS eval with thresholds
+        if: steps.guard.outputs.run == 'true'
+        run: uv run python scripts/run_eval.py
