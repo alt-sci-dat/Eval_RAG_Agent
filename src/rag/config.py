@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+@dataclass(frozen=True)
+class Settings:
+    gemini_model: str
+    groq_model: str
+    embedding_model: str
+    chroma_dir: str
+    collection_name: str
+    groundedness_threshold: float
+    chunk_size: int
+    chunk_overlap: int
+    top_k: int
+    gemini_api_key: str | None
+    groq_api_key: str | None
+
+
+def get_settings() -> Settings:
+    return Settings(
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+        groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+        embedding_model=os.getenv(
+            "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
+        ),
+        chroma_dir=os.getenv("CHROMA_DIR", "./chroma_db"),
+        collection_name=os.getenv("COLLECTION_NAME", "docs"),
+        groundedness_threshold=float(os.getenv("GROUNDEDNESS_THRESHOLD", "0.7")),
+        chunk_size=int(os.getenv("CHUNK_SIZE", "800")),
+        chunk_overlap=int(os.getenv("CHUNK_OVERLAP", "120")),
+        top_k=int(os.getenv("TOP_K", "4")),
+        gemini_api_key=os.getenv("GEMINI_API_KEY"),
+        groq_api_key=os.getenv("GROQ_API_KEY"),
+    )
