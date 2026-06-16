@@ -18,7 +18,8 @@ Score:"""
 
 
 def parse_score(text: str) -> float:
-    match = re.search(r"(?<![\d.])(0(?:\.\d+)?|1(?:\.0+)?)(?![\d])", text)
+    # Accept 0, 1, 0.x, 1.0, and bare-decimal forms like ".85" that LLMs emit.
+    match = re.search(r"(?<![\d.])(1(?:\.0+)?|0?\.\d+|[01])(?![\d])", text)
     if not match:
         return 0.0
     return max(0.0, min(1.0, float(match.group(1))))

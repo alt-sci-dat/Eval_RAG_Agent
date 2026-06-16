@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from pydantic import BaseModel
 
@@ -28,12 +30,14 @@ def _build_default_graph():
 
 
 def create_app(graph=None) -> FastAPI:
-    app = FastAPI(title="Evaluated RAG Agent")
-
-    @app.on_event("startup")
-    def _startup() -> None:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Build the real graph lazily on startup, unless one was injected (tests).
         if not hasattr(app.state, "graph") or app.state.graph is None:
             app.state.graph = _build_default_graph()
+        yield
+
+    app = FastAPI(title="Evaluated RAG Agent", lifespan=lifespan)
 
     if graph is not None:
         app.state.graph = graph

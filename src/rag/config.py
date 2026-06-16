@@ -13,6 +13,7 @@ class Settings:
     gemini_model: str
     groq_model: str
     embedding_model: str
+    gemini_embedding_model: str
     chroma_dir: str
     collection_name: str
     groundedness_threshold: float
@@ -29,6 +30,9 @@ def get_settings() -> Settings:
         groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
         embedding_model=os.getenv(
             "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
+        ),
+        gemini_embedding_model=os.getenv(
+            "GEMINI_EMBEDDING_MODEL", "models/text-embedding-004"
         ),
         chroma_dir=os.getenv("CHROMA_DIR", "./chroma_db"),
         collection_name=os.getenv("COLLECTION_NAME", "docs"),

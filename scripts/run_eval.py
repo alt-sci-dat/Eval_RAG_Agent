@@ -26,7 +26,9 @@ def main() -> None:
         ChatGoogleGenerativeAI(model=s.gemini_model, google_api_key=s.gemini_api_key, temperature=0)
     )
     judge_emb = LangchainEmbeddingsWrapper(
-        GoogleGenerativeAIEmbeddings(model="models/embedding-001", google_api_key=s.gemini_api_key)
+        GoogleGenerativeAIEmbeddings(
+            model=s.gemini_embedding_model, google_api_key=s.gemini_api_key
+        )
     )
     scores = run_ragas(dataset, judge, judge_emb)
     print("RAGAS scores:", scores)
