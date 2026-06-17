@@ -1,6 +1,6 @@
 # Evaluated RAG Agent
 
-![CI](https://github.com/hemanthpalagani/Eval_RAG_Agent/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/alt-sci-dat/Eval_RAG_Agent/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.11-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -56,7 +56,7 @@ deterministic tests on every push; a gated RAGAS job runs only when
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/hemanthpalagani/Eval_RAG_Agent.git
+git clone https://github.com/alt-sci-dat/Eval_RAG_Agent.git
 cd Eval_RAG_Agent
 uv sync --extra dev --extra eval
 ```
