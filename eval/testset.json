@@ -1,0 +1,9 @@
+[
+  {"question": "How many API calls does the Free tier include per month?", "ground_truth": "The Free tier includes 1,000 API calls per month."},
+  {"question": "How long until an access token expires?", "ground_truth": "Access tokens expire after 60 minutes."},
+  {"question": "How many approvals does a Production deployment require?", "ground_truth": "Deployments to the Production environment require two approvals."},
+  {"question": "How many API calls per month does the Pro tier include?", "ground_truth": "The Pro tier includes 50,000 API calls per month."},
+  {"question": "How long are refresh tokens valid?", "ground_truth": "Refresh tokens are valid for 30 days."},
+  {"question": "How many approvals are needed to deploy to Staging?", "ground_truth": "Deployments to Staging require one approval from a team lead or QA engineer."},
+  {"question": "What happens when API calls exceed the Free tier monthly limit?", "ground_truth": "Calls that exceed the monthly limit will receive a 429 Too Many Requests response until the quota resets or until the account is upgraded."}
+]
