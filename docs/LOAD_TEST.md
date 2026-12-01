@@ -15,7 +15,7 @@ calls (answer, then groundedness grade).
 
 ## Workload
 
-Each simulated user signs in with its own token and loops: `POST /query` with
+Every simulated user sends the same test bearer token (rate limit raised for the run) and loops: `POST /query` with
 one of the sample questions (weight 10) or `GET /ready` (weight 1), waiting 1
 to 3 s between requests, like a person reading answers.
 
