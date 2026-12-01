@@ -5,9 +5,10 @@ from typing import Any, Callable, TypedDict
 
 from langchain_core.documents import Document
 from langgraph.graph import END, START, StateGraph
+
 from opentelemetry import trace
 
-from rag.guardrail import apply, grade_groundedness
+from rag.guardrail import apply, grade_with_raw
 from rag.observability import METRICS
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,8 @@ class AgentState(TypedDict, total=False):
     answer: str
     groundedness: float
     confident: bool
+    draft_answer: str  # generator output before the guardrail may replace it
+    grade_raw: str  # grader's raw reply
 
 
 def _traced(name: str, fn: Callable[[AgentState], AgentState]) -> Callable[[AgentState], AgentState]:
@@ -44,7 +47,10 @@ def _traced(name: str, fn: Callable[[AgentState], AgentState]) -> Callable[[Agen
     return node
 
 
-def build_graph(vs: Any, llm: Any, settings: Any) -> Any:
+def build_graph(vs: Any, llm: Any, settings: Any, grader: Any = None) -> Any:
+    """``grader`` grades groundedness; defaults to ``llm`` (self-grading)."""
+    grader = grader or llm
+
     def retrieve(state: AgentState) -> AgentState:
         docs = vs.similarity_search(state["question"], k=settings.top_k)
         span = trace.get_current_span()
@@ -59,9 +65,14 @@ def build_graph(vs: Any, llm: Any, settings: Any) -> Any:
 
     def grade(state: AgentState) -> AgentState:
         contexts = [d.page_content for d in state["documents"]]
-        score = grade_groundedness(llm, state["answer"], contexts)
+        score, raw = grade_with_raw(grader, state["answer"], contexts)
         confident, override = apply(score, settings.groundedness_threshold)
-        result: AgentState = {"groundedness": score, "confident": confident}
+        result: AgentState = {
+            "groundedness": score,
+            "confident": confident,
+            "draft_answer": state["answer"],
+            "grade_raw": raw,
+        }
         METRICS.groundedness.observe(score)
         span = trace.get_current_span()
         span.set_attribute("rag.groundedness", score)

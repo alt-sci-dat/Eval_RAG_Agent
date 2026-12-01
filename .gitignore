@@ -10,3 +10,10 @@ models/
 coverage.xml
 .coverage
 .mypy_cache/
+
+# Production deployment
+deploy/k8s/base/secrets.env
+backups/
+results/
+eval/results/
+eval/history/
