@@ -588,7 +588,7 @@ urllib3==2.8.0
     # via
     #   kubernetes
     #   requests
-uuid-utils==0.16.1
+uuid-utils==1.3.0
     # via
     #   langchain-core
     #   langsmith
