@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,31 @@ class ResilientLLM:
             return self._secondary.invoke(prompt).content
 
 
-def get_llm(settings) -> ResilientLLM:
+class FakeLLM:
+    """Load-test stand-in for the real LLM: sleeps, then returns a canned reply.
+
+    It lets a load test measure the service itself (retrieval, embedding, the API
+    and the vector store) without spending provider quota. Never use it for real
+    traffic: answers are not generated from the documents.
+    """
+
+    ANSWER = "This is a synthetic answer from the load-test LLM (LLM_PROVIDER=fake)."
+
+    def __init__(self, latency_s: float = 0.0):
+        self.latency_s = latency_s
+
+    def invoke(self, prompt: str) -> str:
+        if self.latency_s:
+            time.sleep(self.latency_s)
+        # The groundedness grader asks for a bare score; everything else gets the answer.
+        return "0.95" if "strict grader" in prompt else self.ANSWER
+
+
+def get_llm(settings) -> ResilientLLM | FakeLLM:
+    if getattr(settings, "llm_provider", "gemini") == "fake":
+        logger.warning("LLM_PROVIDER=fake: answers are synthetic. Use only for load tests.")
+        return FakeLLM(settings.fake_llm_latency_s)
+
     from langchain_google_genai import ChatGoogleGenerativeAI
     from langchain_groq import ChatGroq
 

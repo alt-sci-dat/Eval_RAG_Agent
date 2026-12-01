@@ -16,3 +16,8 @@ eval
 docs/superpowers
 Dockerfile
 .dockerignore
+deploy
+loadtest
+backups
+results
+docker-compose*.yml

@@ -106,13 +106,18 @@ The API refuses to start without `API_KEYS` unless `ALLOW_ANONYMOUS=true`
 | `REQUEST_TIMEOUT_S` | `60` | Total budget for one `/query`; exceeded → `504`. |
 | `LLM_TIMEOUT_S` / `LLM_MAX_RETRIES` | `30` / `2` | Per-call timeout and SDK retries for Gemini and Groq. |
 
-`/health` is unauthenticated so load balancers can probe it. The endpoints are
-`async`; the LangGraph pipeline runs in a worker thread so slow LLM calls do not
-block other requests.
+`/health` (liveness) and `/ready` (readiness: index loaded, Chroma reachable,
+shared rate limiter reported) are unauthenticated so load balancers can probe
+them. The endpoints are `async`; the LangGraph pipeline runs in a worker thread
+so slow LLM calls do not block other requests.
 
-The rate limiter is in-process, so limits apply per worker. Run one uvicorn
-worker per container and scale with replicas; for a hard global limit across
-replicas, also rate-limit at your API gateway.
+Run one uvicorn worker per container and scale with replicas. Set `REDIS_URL`
+(Redis or Valkey) so every replica shares one rate-limit budget per key, and
+`CHROMA_HOST` to serve the index from a shared Chroma server.
+
+**Multi-replica deployment** (docker compose or Kubernetes), backups and the
+load-test results are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and
+[docs/LOAD_TEST.md](docs/LOAD_TEST.md).
 
 ### Docker
 

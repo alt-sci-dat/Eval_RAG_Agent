@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Security, status
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
@@ -13,7 +15,7 @@ from rag.security import (
     API_KEY_HEADER,
     APIKeyAuth,
     BodySizeLimitMiddleware,
-    RateLimiter,
+    build_rate_limiter,
     caller_id,
     retry_after_header,
 )
@@ -40,24 +42,68 @@ class ConfigError(RuntimeError):
     """Raised at startup when the API would otherwise run in an unsafe configuration."""
 
 
+# How long a single readiness check may take before the pod is reported not ready.
+_READY_CHECK_TIMEOUT_S = 3.0
+
+
 def _build_default_graph(settings):
+    """Returns (graph, vectorstore). The vector store is kept for readiness checks."""
     from rag.graph import build_graph
     from rag.llm import get_llm
-    from rag.vectorstore import get_embeddings, load_vectorstore
+    from rag.vectorstore import get_embeddings, load_vectorstore, make_chroma_client
 
     emb = get_embeddings(settings.embedding_model)
-    vs = load_vectorstore(emb, settings.chroma_dir, settings.collection_name)
-    return build_graph(vs, get_llm(settings), settings)
+    client = make_chroma_client(settings)
+    vs = load_vectorstore(emb, settings.chroma_dir, settings.collection_name, client=client)
+    return build_graph(vs, get_llm(settings), settings), vs
 
 
-def create_app(graph=None, settings=None) -> FastAPI:
+def _index_check(vs, collection_name: str) -> Callable[[], None]:
+    def count() -> int:
+        try:
+            return vs._collection.count()
+        except Exception:  # noqa: BLE001
+            # The collection may have been re-created (re-seeded, or restored with
+            # --replace) and so has a new id: look it up again by name. If it is
+            # still missing this raises, and the replica stays not ready.
+            vs._chroma_collection = vs._client.get_collection(name=collection_name)
+            return vs._collection.count()
+
+    def check() -> None:
+        # Reaches the (possibly remote) Chroma server and proves the index was seeded.
+        if count() <= 0:
+            raise RuntimeError("vector index is empty")
+
+    return check
+
+
+def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
+    """Build the API.
+
+    `ready_checks` maps a name to a zero-argument callable that raises when a
+    dependency is unavailable; `/ready` runs them all. When the real graph is built
+    on startup, a vector-index check is added automatically.
+    """
     if settings is None:
         from rag.config import get_settings
 
         settings = get_settings()
 
     auth = APIKeyAuth(settings.api_keys)
-    limiter = RateLimiter(settings.rate_limit_per_minute)
+    limiter = build_rate_limiter(settings.rate_limit_per_minute, settings.redis_url)
+    checks: dict[str, Callable[[], None]] = dict(ready_checks or {})
+    # Checks whose failure degrades the service without breaking it: they are reported
+    # but keep the replica in rotation (taking every replica out because the shared
+    # rate limiter is down would turn a degraded service into an outage).
+    soft_checks: set[str] = set()
+    if hasattr(limiter, "ping"):
+
+        def _redis_check() -> None:
+            if not limiter.ping():
+                raise RuntimeError("redis ping failed")
+
+        checks.setdefault("redis", _redis_check)
+        soft_checks.add("redis")
     max_question_chars = min(settings.max_question_chars, _SCHEMA_MAX_QUESTION_CHARS)
 
     @asynccontextmanager
@@ -71,7 +117,8 @@ def create_app(graph=None, settings=None) -> FastAPI:
             logger.warning("ALLOW_ANONYMOUS=true: /query is open to unauthenticated callers")
         # Build the real graph on startup, unless one was injected (tests).
         if getattr(app.state, "graph", None) is None:
-            app.state.graph = await run_in_threadpool(_build_default_graph, settings)
+            app.state.graph, vs = await run_in_threadpool(_build_default_graph, settings)
+            checks.setdefault("vector_index", _index_check(vs, settings.collection_name))
         yield
 
     app = FastAPI(title="Evaluated RAG Agent", lifespan=lifespan)
@@ -108,7 +155,33 @@ def create_app(graph=None, settings=None) -> FastAPI:
 
     @app.get("/health")
     async def health() -> dict:
+        """Liveness: the process is up and serving. Checks no dependencies."""
         return {"status": "ok"}
+
+    @app.get("/ready")
+    async def ready() -> JSONResponse:
+        """Readiness: the graph is loaded and every required dependency answers in time.
+
+        Returns 503 with the failing checks named, so a load balancer or Kubernetes
+        stops routing to this replica until it recovers. A failed soft check (the shared
+        rate limiter) shows as "degraded" but keeps the replica ready, since requests
+        still work with per-replica limits. Error details stay in the logs.
+        """
+        results: dict[str, str] = {}
+        if getattr(app.state, "graph", None) is None:
+            results["graph"] = "not loaded"
+        for name, check in checks.items():
+            try:
+                await asyncio.wait_for(run_in_threadpool(check), timeout=_READY_CHECK_TIMEOUT_S)
+                results[name] = "ok"
+            except Exception as exc:  # noqa: BLE001 - any failure means not ready
+                logger.warning("Readiness check %s failed: %s", name, exc)
+                results[name] = "degraded" if name in soft_checks else "failed"
+        ok = all(v in ("ok", "degraded") for v in results.values())
+        return JSONResponse(
+            status_code=status.HTTP_200_OK if ok else status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "ready" if ok else "not ready", "checks": results},
+        )
 
     @app.post("/query", response_model=QueryResponse)
     async def query(req: QueryRequest, _caller: str = Depends(authorize)) -> QueryResponse:
