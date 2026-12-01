@@ -102,6 +102,20 @@ and the nightly backup CronJob.
 Edit the Ingress host and the image in `kustomization.yaml` before applying.
 On k3s, change `ingressClassName` to `traefik`.
 
+## Security
+
+* **Chroma and Valkey must stay private.** Neither has authentication here, and
+  chromadb has unfixed server advisories, including remote code execution for
+  anyone who can call the Chroma API (see `.pip-audit-baseline`). Compose
+  publishes neither port; in Kubernetes the NetworkPolicies are the only barrier,
+  so use a CNI that enforces them (Calico, Cilium; k3s does by default). Check:
+  `kubectl -n eval-rag-agent run probe --rm -it --image=busybox:1.37 -- wget -qO- -T 3 http://chroma:8000/api/v2/heartbeat`
+  must time out.
+* **`/metrics` is internal.** nginx answers 404 and the Ingress routes only the
+  public API paths; scrape the pods directly from inside the cluster.
+* **Login is required.** Set `OIDC_ISSUER` and `OIDC_AUDIENCE`; the API refuses
+  to start otherwise. `AUTH_MODE=dev` is for CI and local testing only.
+
 ## Backups and restore
 
 The only state worth backing up is the Chroma data. (Valkey holds rate-limit

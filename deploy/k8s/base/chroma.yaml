@@ -34,20 +34,15 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: chroma
-          image: chromadb/chroma:0.5.23  # keep in step with chromadb in uv.lock
-          env:
-            - {name: IS_PERSISTENT, value: "TRUE"}
-            - {name: PERSIST_DIRECTORY, value: /data}
-            - {name: ANONYMIZED_TELEMETRY, value: "FALSE"}
-            - {name: HOME, value: /tmp}
-            - {name: CHROMA_LOG_CONFIG, value: /etc/chroma/log_config.yml}
+          image: chromadb/chroma:1.5.9  # keep in step with chromadb in uv.lock
+          # The image's /config.yaml persists to /data.
           ports:
             - {name: http, containerPort: 8000}
           readinessProbe:
-            httpGet: {path: /api/v1/heartbeat, port: http}
+            httpGet: {path: /api/v2/heartbeat, port: http}
             periodSeconds: 10
           livenessProbe:
-            httpGet: {path: /api/v1/heartbeat, port: http}
+            httpGet: {path: /api/v2/heartbeat, port: http}
             initialDelaySeconds: 30
             periodSeconds: 20
             failureThreshold: 6
@@ -61,12 +56,9 @@ spec:
           volumeMounts:
             - {name: data, mountPath: /data}
             - {name: tmp, mountPath: /tmp}
-            - {name: log-config, mountPath: /etc/chroma, readOnly: true}
       volumes:
         - name: tmp
           emptyDir: {}
-        - name: log-config
-          configMap: {name: chroma-log-config}
   volumeClaimTemplates:
     - metadata:
         name: data

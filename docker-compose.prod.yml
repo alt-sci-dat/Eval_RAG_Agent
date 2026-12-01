@@ -21,19 +21,30 @@ x-app: &app
 
 services:
   chroma:
-    image: chromadb/chroma:0.5.23  # keep in step with chromadb in uv.lock
-    environment:
-      IS_PERSISTENT: "TRUE"
-      PERSIST_DIRECTORY: /chroma/chroma
-      ANONYMIZED_TELEMETRY: "FALSE"
+    image: chromadb/chroma:1.5.9  # keep in step with chromadb in uv.lock
+    user: "1000:1000"
+    read_only: true
+    tmpfs: [/tmp]
     volumes:
-      - chroma-data:/chroma/chroma
+      - chroma-data:/data
+    depends_on:
+      chroma-init: {condition: service_completed_successfully}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/heartbeat', timeout=3)"]
+      # The image has no curl or python; bash's /dev/tcp is enough.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /api/v2/heartbeat HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q heartbeat <&3"]
       interval: 10s
       timeout: 5s
       retries: 12
     restart: unless-stopped
+    networks: [backend]
+
+  chroma-init:
+    # Named volumes start root-owned; hand the data dir to Chroma's non-root user once.
+    image: busybox:1.37
+    command: ["chown", "-R", "1000:1000", "/data"]
+    volumes:
+      - chroma-data:/data
+    restart: "no"
     networks: [backend]
 
   valkey:

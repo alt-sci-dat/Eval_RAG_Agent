@@ -17,9 +17,6 @@ resources:
   - networkpolicy.yaml
   - ingress.yaml
 configMapGenerator:
-  - name: chroma-log-config
-    files:
-      - log_config.yml=chroma-log-config.yml
   - name: api-config
     literals:
       - CHROMA_HOST=chroma
