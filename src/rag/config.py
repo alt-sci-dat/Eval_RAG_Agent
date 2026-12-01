@@ -30,9 +30,57 @@ class Settings:
     llm_rpm: float
     gemini_api_key: str | None
     groq_api_key: str | None
+    # --- API hardening (see README "Running in production") ---
+    # Comma-separated API keys accepted in the X-API-Key header. When empty, the
+    # API refuses to start unless ALLOW_ANONYMOUS=true (local development only).
+    api_keys: tuple[str, ...] = ()
+    allow_anonymous: bool = False
+    # Per-caller request budget (token bucket: refills continuously, bursts up to
+    # the per-minute amount). 0 disables rate limiting.
+    rate_limit_per_minute: int = 30
+    max_question_chars: int = 2000
+    max_request_bytes: int = 16_384
+    # Wall-clock budget for one /query (retrieve + generate + grade).
+    request_timeout_s: float = 60.0
+    # Per-LLM-call network timeout and SDK retry count.
+    llm_timeout_s: float = 30.0
+    llm_max_retries: int = 2
+
+
+def _bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean (true/false), got {raw!r}")
+
+
+def _csv(name: str) -> tuple[str, ...]:
+    return tuple(part.strip() for part in os.getenv(name, "").split(",") if part.strip())
+
+
+def _positive(name: str, value: float, *, allow_zero: bool = False) -> None:
+    if value < 0 or (value == 0 and not allow_zero):
+        raise ValueError(f"{name} must be {'>= 0' if allow_zero else '> 0'}, got {value}")
 
 
 def get_settings() -> Settings:
+    rate_limit = int(os.getenv("RATE_LIMIT_PER_MINUTE", "30"))
+    max_question = int(os.getenv("MAX_QUESTION_CHARS", "2000"))
+    max_bytes = int(os.getenv("MAX_REQUEST_BYTES", "16384"))
+    request_timeout = float(os.getenv("REQUEST_TIMEOUT_S", "60"))
+    llm_timeout = float(os.getenv("LLM_TIMEOUT_S", "30"))
+    llm_retries = int(os.getenv("LLM_MAX_RETRIES", "2"))
+    _positive("RATE_LIMIT_PER_MINUTE", rate_limit, allow_zero=True)
+    _positive("MAX_QUESTION_CHARS", max_question)
+    _positive("MAX_REQUEST_BYTES", max_bytes)
+    _positive("REQUEST_TIMEOUT_S", request_timeout)
+    _positive("LLM_TIMEOUT_S", llm_timeout)
+    _positive("LLM_MAX_RETRIES", llm_retries, allow_zero=True)
     return Settings(
         # Generator provider: "gemini" (default, with Groq fallback) or "ollama"
         # (local open model, no API key; what CI uses for the eval).
@@ -69,4 +117,12 @@ def get_settings() -> Settings:
         llm_rpm=float(os.getenv("LLM_RPM", "0") or 0),
         gemini_api_key=os.getenv("GEMINI_API_KEY"),
         groq_api_key=os.getenv("GROQ_API_KEY"),
+        api_keys=_csv("API_KEYS"),
+        allow_anonymous=_bool("ALLOW_ANONYMOUS"),
+        rate_limit_per_minute=rate_limit,
+        max_question_chars=max_question,
+        max_request_bytes=max_bytes,
+        request_timeout_s=request_timeout,
+        llm_timeout_s=llm_timeout,
+        llm_max_retries=llm_retries,
     )

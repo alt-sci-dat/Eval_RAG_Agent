@@ -38,6 +38,8 @@ def get_llm(settings, fallback: bool = True) -> ResilientLLM:
             model=settings.groq_model,
             api_key=settings.groq_api_key,
             temperature=0,
+            request_timeout=settings.llm_timeout_s,
+            max_retries=settings.llm_max_retries,
         )
     return ResilientLLM(primary=primary, secondary=secondary)
 
@@ -86,6 +88,8 @@ def _gemini(settings, model: str):
         model=model,
         google_api_key=settings.gemini_api_key,
         temperature=0,
+        timeout=getattr(settings, "llm_timeout_s", None),
+        max_retries=getattr(settings, "llm_max_retries", 2),
         rate_limiter=gemini_rate_limiter(settings.llm_rpm),
     )
 

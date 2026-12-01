@@ -82,9 +82,60 @@ uv run python scripts/build_index.py
 ### 4. Start the FastAPI server
 
 ```bash
-uv run uvicorn rag.api:app --port 8000
+API_KEYS=dev-key uv run uvicorn rag.api:app --port 8000
 # Then open http://localhost:8000/health  ->  {"status": "ok"}
-# POST http://localhost:8000/query  body: {"question": "..."}
+curl -X POST http://localhost:8000/query \
+  -H "X-API-Key: dev-key" -H "Content-Type: application/json" \
+  -d '{"question": "When do access tokens expire?"}'
+```
+
+The API refuses to start without `API_KEYS` unless `ALLOW_ANONYMOUS=true`
+(local development only).
+
+---
+
+## Running in production
+
+`/query` is protected by default. All limits are environment variables (see
+`.env.example`):
+
+| Setting | Default | Behaviour |
+|---|---|---|
+| `API_KEYS` | *(required)* | Comma-separated keys accepted in the `X-API-Key` header. Missing or wrong key → `401`. Rotate by deploying old + new key, then removing the old one. |
+| `ALLOW_ANONYMOUS` | `false` | Lets the API start without keys. Local development only. |
+| `RATE_LIMIT_PER_MINUTE` | `30` | Token bucket per API key (per client IP when anonymous). Over the limit → `429` with `Retry-After`. `0` disables. |
+| `MAX_QUESTION_CHARS` | `2000` | Longer or blank questions → `422`. |
+| `MAX_REQUEST_BYTES` | `16384` | Larger request bodies → `413` (also enforced for chunked uploads). |
+| `REQUEST_TIMEOUT_S` | `60` | Total budget for one `/query`; exceeded → `504`. |
+| `LLM_TIMEOUT_S` / `LLM_MAX_RETRIES` | `30` / `2` | Per-call timeout and SDK retries for Gemini and Groq. |
+
+`/health` is unauthenticated so load balancers can probe it. The endpoints are
+`async`; the LangGraph pipeline runs in a worker thread so slow LLM calls do not
+block other requests.
+
+The rate limiter is in-process, so limits apply per worker. Run one uvicorn
+worker per container and scale with replicas; for a hard global limit across
+replicas, also rate-limit at your API gateway.
+
+### Docker
+
+```bash
+docker build -t eval-rag-agent .
+docker run -p 8000:8000 -e API_KEYS=change-me -e GEMINI_API_KEY=... eval-rag-agent
+```
+
+The image installs exactly what `uv.lock` pins, runs as a non-root user, bakes
+in the MiniLM model and the Chroma index (so it starts offline), and has a
+`HEALTHCHECK` on `/health`. Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to
+the proxy's address so client IPs are taken from `X-Forwarded-For`.
+
+### Dependencies
+
+`uv.lock` is the source of truth. `requirements.txt` (used by Hugging Face
+Spaces) is generated from it, and CI fails if it drifts:
+
+```bash
+uv export --frozen --no-dev --extra ui --no-hashes --output-file requirements.txt
 ```
 
 ---
@@ -95,7 +146,7 @@ All Tier 1 tests are deterministic and require no API keys:
 
 ```bash
 uv run python -m pytest -m "not llm"
-# Expected: 45 passed (the retrieval tests download MiniLM on first run)
+# Expected: all pass (tests that download the MiniLM model need network access)
 ```
 
 LLM-dependent tests (marked `@pytest.mark.llm`) are skipped automatically when
@@ -267,6 +318,7 @@ confidently lying). The threshold is configurable via the
 │   ├── graph.py        # LangGraph state machine (retrieve → generate → grade)
 │   ├── guardrail.py    # Groundedness scoring + apply()
 │   ├── evaluate.py     # Test-set schema, behaviour checks, RAGAS, gates
+│   ├── security.py     # API-key auth, rate limiter, body-size middleware
 │   └── api.py          # FastAPI app with /health and /query
 ├── docs/corpus/        # Markdown knowledge base (billing, auth, deployment)
 ├── eval/testset.json   # 66 answerable / unanswerable / adversarial questions
@@ -276,8 +328,9 @@ confidently lying). The threshold is configurable via the
 │   └── run_eval.py     # CLI: run the eval, write a report, check gates
 ├── tests/              # Pytest test suite (Tier 1: no API keys required)
 ├── app.py              # Gradio entrypoint for Hugging Face Spaces
-├── requirements.txt    # HF Spaces dependency list
-├── .github/workflows/  # Two-tier CI (deterministic + gated RAGAS eval)
+├── requirements.txt    # HF Spaces deps, generated from uv.lock
+├── Dockerfile          # Production image (non-root, baked index, healthcheck)
+├── .github/workflows/  # CI (tests + gated RAGAS eval) and build (lock drift, Docker)
 └── pyproject.toml      # uv/pip project definition
 ```
 
