@@ -418,7 +418,7 @@ pypika==0.51.1
     # via chromadb
 pyproject-hooks==1.2.0
     # via build
-python-dateutil==2.9.0.post0
+python-dateutil==4.0.0
     # via
     #   kubernetes
     #   pandas
