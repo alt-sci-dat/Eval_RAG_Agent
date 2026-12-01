@@ -266,4 +266,6 @@ jobs:
           kubectl -n eval-rag-agent get all,pvc,events || true
           kubectl -n eval-rag-agent describe pods || true
           kubectl -n eval-rag-agent logs -l app.kubernetes.io/name=api --tail=100 || true
+          kubectl -n eval-rag-agent logs statefulset/chroma --tail=50 || true
+          kubectl -n eval-rag-agent logs statefulset/chroma --previous --tail=50 || true
           kubectl -n eval-rag-agent logs job/seed-index --tail=100 || true

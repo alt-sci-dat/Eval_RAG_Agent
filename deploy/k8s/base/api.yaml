@@ -26,6 +26,9 @@ spec:
       automountServiceAccountToken: false
       # Longer than uvicorn's 30s graceful shutdown plus the preStop pause.
       terminationGracePeriodSeconds: 45
+      # Service-link env vars (CHROMA_PORT=tcp://...) would clash with app
+      # and Chroma settings of the same name.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
