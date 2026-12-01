@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 
@@ -44,6 +45,8 @@ class ConfigError(RuntimeError):
 
 # How long a single readiness check may take before the pod is reported not ready.
 _READY_CHECK_TIMEOUT_S = 3.0
+# How long startup waits for a shared Chroma server before giving up.
+_CHROMA_STARTUP_WAIT_S = 120.0
 
 
 def _build_default_graph(settings):
@@ -53,8 +56,21 @@ def _build_default_graph(settings):
     from rag.vectorstore import get_embeddings, load_vectorstore, make_chroma_client
 
     emb = get_embeddings(settings.embedding_model)
-    client = make_chroma_client(settings)
-    vs = load_vectorstore(emb, settings.chroma_dir, settings.collection_name, client=client)
+    # A shared Chroma server may still be starting (all pods start together on a
+    # fresh deploy): wait for it rather than crash-looping.
+    deadline = time.monotonic() + _CHROMA_STARTUP_WAIT_S
+    while True:
+        try:
+            client = make_chroma_client(settings)
+            vs = load_vectorstore(
+                emb, settings.chroma_dir, settings.collection_name, client=client
+            )
+            break
+        except Exception as exc:  # noqa: BLE001
+            if not settings.chroma_host or time.monotonic() > deadline:
+                raise
+            logger.warning("Chroma at %s not reachable yet (%s); retrying", settings.chroma_host, exc)
+            time.sleep(3)
     return build_graph(vs, get_llm(settings), settings), vs
 
 
