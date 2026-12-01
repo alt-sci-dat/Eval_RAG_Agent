@@ -64,9 +64,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "No GEMINI_API_KEY secret; skipping."
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.HAS_GEMINI_KEY == 'true'
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@v7
         if: env.HAS_GEMINI_KEY == 'true'
       - name: Install
         if: env.HAS_GEMINI_KEY == 'true'
@@ -90,7 +90,7 @@ jobs:
 
       - name: Restore rolling history
         if: env.HAS_GEMINI_KEY == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: eval/history
           key: prod-eval-history-${{ github.run_id }}
@@ -99,7 +99,7 @@ jobs:
       - name: Restore model cache
         if: env.HAS_GEMINI_KEY == 'true'
         id: models
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.ollama/models
@@ -138,14 +138,14 @@ jobs:
       - name: Save rolling history
         # Saved even when the gate fails, so the answers already paid for count.
         if: always() && env.HAS_GEMINI_KEY == 'true' && hashFiles('eval/history/production.json') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: eval/history
           key: prod-eval-history-${{ github.run_id }}
 
       - name: Save model cache
         if: always() && env.HAS_GEMINI_KEY == 'true' && steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.ollama/models
@@ -154,7 +154,7 @@ jobs:
 
       - name: Upload eval report
         if: always() && env.HAS_GEMINI_KEY == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: production-eval-${{ github.run_id }}
           path: |

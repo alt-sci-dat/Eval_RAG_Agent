@@ -32,8 +32,8 @@ jobs:
       CHROMA_TEST_HOST: localhost
       CHROMA_TEST_PORT: "8001"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - run: uv python install 3.11
       - run: uv sync --extra dev --extra eval
       - name: Lint
@@ -44,7 +44,7 @@ jobs:
         run: uv run python -m pytest -v -m "not llm" --cov --cov-report=term --cov-report=xml
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-xml
           path: coverage.xml
@@ -82,13 +82,13 @@ jobs:
       EVAL_MAX_WORKERS: "1"   # a CPU runner gains nothing from parallel calls
       EVAL_TIMEOUT: "900"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - run: uv python install 3.11
       - run: uv sync --extra dev --extra eval
       - name: Restore model cache
         id: models
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.ollama/models
@@ -125,7 +125,7 @@ jobs:
       - name: Save model cache
         # Runs even when the eval fails, so the next run skips the downloads.
         if: always() && steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.ollama/models
@@ -133,7 +133,7 @@ jobs:
           key: models-${{ env.OLLAMA_MODEL }}-${{ env.JUDGE_MODEL }}-${{ hashFiles('src/rag/config.py') }}
       - name: Upload eval report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eval-report-${{ github.run_id }}
           path: |
