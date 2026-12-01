@@ -62,8 +62,9 @@ jobs:
       - uses: astral-sh/setup-uv@v3
       - run: uv python install 3.11
       - run: uv sync --extra dev --extra eval
-      - name: Cache models
-        uses: actions/cache@v4
+      - name: Restore model cache
+        id: models
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.ollama/models
@@ -96,6 +97,15 @@ jobs:
         run: uv run python scripts/build_index.py
       - name: Run eval against eval/thresholds.json
         run: uv run python scripts/run_eval.py
+      - name: Save model cache
+        # Runs even when the eval fails, so the next run skips the downloads.
+        if: always() && steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.ollama/models
+            ~/.cache/huggingface
+          key: models-${{ env.OLLAMA_MODEL }}-${{ env.JUDGE_MODEL }}-${{ hashFiles('src/rag/config.py') }}
       - name: Upload eval report
         if: always()
         uses: actions/upload-artifact@v4

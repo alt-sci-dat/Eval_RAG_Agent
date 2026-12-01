@@ -62,6 +62,13 @@ def _markdown(report: dict) -> str:
         for r in bad:
             lines.append(f"- `{r['id']}` ({r['category']}): {'; '.join(r['behavior_failures'])}")
         lines += ["", "</details>"]
+    lines += ["", "<details><summary>All answers</summary>", "",
+              "| id | groundedness | answer |", "|---|---|---|"]
+    for r in report["rows"]:
+        g = r.get("groundedness")
+        ans = " ".join((r.get("answer") or "").split())[:160].replace("|", "\\|")
+        lines.append(f"| `{r['id']}` | {'' if g is None else f'{g:.2f}'} | {ans} |")
+    lines += ["", "</details>"]
     return "\n".join(lines) + "\n"
 
 
