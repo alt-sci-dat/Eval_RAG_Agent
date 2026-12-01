@@ -25,7 +25,7 @@ dependencies = [
     "prometheus-client>=0.26.0",
     "opentelemetry-api>=1.45.2",
     "opentelemetry-sdk>=1.45.2",
-    "redis>=5.0,<7",
+    "redis>=5.0,<9",
     # JWT validation for per-user auth (OIDC access tokens); [crypto] adds RS/ES algorithms.
     "pyjwt[crypto]>=2.10.0,<3",
 ]
@@ -59,6 +59,11 @@ packages = ["src/rag"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.lint]
+# Ruff 0.17 widened its default rule set. Keep the rules this repo was
+# written against; opt in to more families in a dedicated lint PR.
+select = ["E4", "E7", "E9", "F"]
 
 [tool.mypy]
 python_version = "3.11"
