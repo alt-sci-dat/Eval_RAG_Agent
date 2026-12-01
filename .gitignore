@@ -7,5 +7,10 @@ chroma_db/
 .ruff_cache/
 models/
 .sdd/
+
+# Production deployment
+deploy/k8s/base/secrets.env
+backups/
+results/
 eval/results/
 eval/history/

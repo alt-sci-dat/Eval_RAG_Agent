@@ -24,6 +24,8 @@ anyio==4.14.0
     #   watchfiles
 asgiref==3.11.1
     # via opentelemetry-instrumentation-asgi
+async-timeout==5.0.1 ; python_full_version < '3.11.3'
+    # via redis
 attrs==26.1.0
     # via aiohttp
 backoff==2.2.1
@@ -452,6 +454,8 @@ pyyaml==6.0.3
     #   langchain-core
     #   transformers
     #   uvicorn
+redis==6.4.0
+    # via eval-rag-agent
 regex==2026.5.9
     # via transformers
 requests==2.34.2

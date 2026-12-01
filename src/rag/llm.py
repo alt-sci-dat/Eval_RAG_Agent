@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -22,13 +23,38 @@ class ResilientLLM:
             return self._secondary.invoke(prompt).content
 
 
-def get_llm(settings, fallback: bool = True) -> ResilientLLM:
+class FakeLLM:
+    """Load-test stand-in for the real LLM: sleeps, then returns a canned reply.
+
+    It lets a load test measure the service itself (retrieval, embedding, the API
+    and the vector store) without spending provider quota. Never use it for real
+    traffic: answers are not generated from the documents.
+    """
+
+    ANSWER = "This is a synthetic answer from the load-test LLM (LLM_PROVIDER=fake)."
+
+    def __init__(self, latency_s: float = 0.0):
+        self.latency_s = latency_s
+
+    def invoke(self, prompt: str) -> str:
+        if self.latency_s:
+            time.sleep(self.latency_s)
+        # The groundedness grader asks for a bare score; everything else gets the answer.
+        return "0.95" if "strict grader" in prompt else self.ANSWER
+
+
+def get_llm(settings, fallback: bool = True) -> ResilientLLM | FakeLLM:
     """Build the generator. ``fallback=False`` disables the Groq fallback, which
     the eval uses so every answer comes from the model actually under test."""
+    if settings.llm_provider == "fake":
+        logger.warning("LLM_PROVIDER=fake: answers are synthetic. Use only for load tests.")
+        return FakeLLM(settings.fake_llm_latency_s)
     if settings.llm_provider == "ollama":
         return ResilientLLM(primary=_ollama(settings, settings.ollama_model))
     if settings.llm_provider != "gemini":
-        raise ValueError(f"Unknown LLM_PROVIDER {settings.llm_provider!r}; use 'gemini' or 'ollama'")
+        raise ValueError(
+            f"Unknown LLM_PROVIDER {settings.llm_provider!r}; use 'gemini', 'ollama' or 'fake'"
+        )
     from langchain_groq import ChatGroq
 
     primary = _gemini(settings, settings.gemini_model)

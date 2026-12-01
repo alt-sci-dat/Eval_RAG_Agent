@@ -117,7 +117,14 @@ def test_user_role_can_be_required():
 def test_reload_index_is_admin_only(monkeypatch):
     import rag.api as api
 
-    monkeypatch.setattr(api, "_build_default_graph", lambda settings: _FakeApp())
+    class _VS:
+        class _collection:  # noqa: N801 - mimics langchain-chroma's attribute
+            @staticmethod
+            def count():
+                return 1
+
+    # _build_default_graph returns (graph, vector store); the store feeds /ready.
+    monkeypatch.setattr(api, "_build_default_graph", lambda settings: (_FakeApp(), _VS()))
     c = _client()
     assert c.post("/admin/reload-index", headers=AUTH).status_code == 403
     assert c.post("/admin/reload-index").status_code == 401

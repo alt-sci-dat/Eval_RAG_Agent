@@ -41,6 +41,10 @@ COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --from=builder --chown=app:app /app/src /app/src
 COPY --from=builder --chown=app:app /app/.cache /app/.cache
 COPY --from=builder --chown=app:app /app/chroma_db /app/chroma_db
+# Index seeding (build_index.py, run against a shared Chroma server) and backups
+# (chroma_backup.py) run from this same image as one-shot jobs.
+COPY --from=builder --chown=app:app /app/scripts /app/scripts
+COPY --from=builder --chown=app:app /app/docs/corpus /app/docs/corpus
 
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
