@@ -44,12 +44,12 @@ class ConfigError(RuntimeError):
 
 def _build_default_graph(settings):
     from rag.graph import build_graph
-    from rag.llm import get_llm
+    from rag.llm import get_grader_llm, get_llm
     from rag.vectorstore import get_embeddings, load_vectorstore
 
     emb = get_embeddings(settings.embedding_model)
     vs = load_vectorstore(emb, settings.chroma_dir, settings.collection_name)
-    return build_graph(vs, get_llm(settings), settings)
+    return build_graph(vs, get_llm(settings), settings, grader=get_grader_llm(settings))
 
 
 def create_app(graph=None, settings=None) -> FastAPI:

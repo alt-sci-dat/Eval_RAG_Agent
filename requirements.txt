@@ -155,6 +155,7 @@ httpx==0.28.1
     #   groq
     #   langgraph-sdk
     #   langsmith
+    #   ollama
     #   safehttpx
 httpx-sse==0.4.3
     # via langchain-community
@@ -201,6 +202,7 @@ langchain-core==0.3.86
     #   langchain-google-genai
     #   langchain-groq
     #   langchain-huggingface
+    #   langchain-ollama
     #   langchain-text-splitters
     #   langgraph
     #   langgraph-checkpoint
@@ -209,6 +211,8 @@ langchain-google-genai==2.1.12
 langchain-groq==0.2.5
     # via eval-rag-agent
 langchain-huggingface==0.1.2
+    # via eval-rag-agent
+langchain-ollama==0.3.10
     # via eval-rag-agent
 langchain-text-splitters==0.3.11
     # via langchain
@@ -303,6 +307,8 @@ nvidia-nvtx==13.0.85 ; sys_platform == 'linux'
     # via cuda-toolkit
 oauthlib==3.3.1
     # via requests-oauthlib
+ollama==0.6.3
+    # via langchain-ollama
 onnxruntime==1.27.0
     # via chromadb
 opentelemetry-api==1.42.1
@@ -406,6 +412,7 @@ pydantic==2.13.4
     #   langchain-core
     #   langchain-google-genai
     #   langsmith
+    #   ollama
     #   pydantic-settings
 pydantic-core==2.46.4
     # via pydantic
