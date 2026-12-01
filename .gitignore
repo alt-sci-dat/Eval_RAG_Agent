@@ -7,3 +7,4 @@ chroma_db/
 .ruff_cache/
 models/
 .sdd/
+eval/results/

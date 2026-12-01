@@ -20,13 +20,13 @@ class QueryResponse(BaseModel):
 def _build_default_graph():
     from rag.config import get_settings
     from rag.graph import build_graph
-    from rag.llm import get_llm
+    from rag.llm import get_grader_llm, get_llm
     from rag.vectorstore import get_embeddings, load_vectorstore
 
     s = get_settings()
     emb = get_embeddings(s.embedding_model)
     vs = load_vectorstore(emb, s.chroma_dir, s.collection_name)
-    return build_graph(vs, get_llm(s), s)
+    return build_graph(vs, get_llm(s), s, grader=get_grader_llm(s))
 
 
 def create_app(graph=None) -> FastAPI:

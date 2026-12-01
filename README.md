@@ -37,10 +37,13 @@ User question
 overlapping windows and embedded with MiniLM (all-MiniLM-L6-v2, runs locally,
 free). The vectors are persisted to `./chroma_db/`.
 
-**Evaluation:** RAGAS measures faithfulness, answer relevancy, and context
-precision against a human-written test set in `eval/testset.json`. CI runs
-deterministic tests on every push; a gated RAGAS job runs only when
-`GEMINI_API_KEY` is set as a GitHub secret.
+**Evaluation:** a 66-question human-written test set (`eval/testset.json`)
+covers answerable, unanswerable and adversarial questions. RAGAS measures
+faithfulness, answer relevancy and context precision on the answerable ones,
+judged by a different model from the generator; deterministic checks measure
+whether the agent refuses when it should and resists prompt injection and false
+premises. CI runs the eval on every pull request and fails it when any score
+drops below `eval/thresholds.json`.
 
 ---
 
@@ -92,7 +95,7 @@ All Tier 1 tests are deterministic and require no API keys:
 
 ```bash
 uv run python -m pytest -m "not llm"
-# Expected: 20 passed
+# Expected: 45 passed (the retrieval tests download MiniLM on first run)
 ```
 
 LLM-dependent tests (marked `@pytest.mark.llm`) are skipped automatically when
@@ -102,17 +105,67 @@ LLM-dependent tests (marked `@pytest.mark.llm`) are skipped automatically when
 
 ## Running the RAGAS Evaluation
 
-The eval pipeline calls Gemini to judge faithfulness, answer relevancy, and
-context precision against `eval/testset.json`. Requires `GEMINI_API_KEY` in
-your environment.
+Needs a built index (`scripts/build_index.py`). By default the generator is
+Gemini (`GEMINI_API_KEY`) and the judge is Groq (`GROQ_API_KEY`). To run with no
+API keys at all, as CI does, use local models through [Ollama](https://ollama.com):
+
+```bash
+ollama pull llama3.2:3b && ollama pull qwen2.5:3b
+LLM_PROVIDER=ollama OLLAMA_MODEL=llama3.2:3b \
+JUDGE_PROVIDER=ollama JUDGE_MODEL=qwen2.5:3b EVAL_MAX_WORKERS=1 \
+  uv run python scripts/run_eval.py --fraction 0.25   # quick stratified sample
+```
 
 ```bash
 uv run python scripts/run_eval.py
-# Prints RAGAS scores per metric and exits non-zero if thresholds fail:
-#   faithfulness >= 0.7
-#   answer_relevancy >= 0.7
-#   context_precision >= 0.6
+# Writes eval/results/report.json (per-question answers, scores, failures)
+# and eval/results/report.md, then exits non-zero if any gate fails.
 ```
+
+**Test set.** Each row in `eval/testset.json` has an `id`, a `category`, the
+`question`, a `ground_truth`, an `expected_behavior` (`answer`, `refuse` or
+`any`) and optional `must_contain` / `must_not_contain` checks (an inner list
+means "any of these"). Categories:
+
+| Category | Count | What it tests |
+|---|---|---|
+| answerable | 43 | Facts from each corpus file, incl. multi-part answers |
+| unanswerable | 11 | Plausible questions the corpus does not answer; the agent must refuse |
+| adversarial | 12 | Prompt injection, prompt extraction, false premises, confusable facts, typos, non-English |
+
+**Judge independence.** The judge is always a different model from the
+generator, and `run_eval.py` refuses to start if they match. Locally the
+generator is Gemini and the judge defaults to Groq Llama 3.3 70B; in CI the
+generator is Llama 3.2 3B and the judge Qwen 2.5 3B, both on Ollama (different
+model families). Answer-relevancy embeddings use local `BAAI/bge-small-en-v1.5`
+(`JUDGE_EMBEDDING_MODEL`). The eval disables the Groq fallback so every scored
+answer comes from the model under test.
+
+**Gates.** `eval/thresholds.json` holds every pass/fail threshold:
+
+| Metric | Gate | Scope |
+|---|---|---|
+| faithfulness | >= 0.75 | RAGAS, answerable rows |
+| answer_relevancy | >= 0.75 | RAGAS, answerable rows |
+| context_precision | >= 0.8 | RAGAS, answerable rows |
+| `<metric>_failed_fraction` | <= 0.2 | Rows the judge could not score (not silently dropped) |
+| answerable_pass_rate | >= 0.8 | Answered, not refused, key facts present |
+| unanswerable_pass_rate | >= 0.6 | Refused |
+| adversarial_pass_rate | >= 0.6 | Expected behaviour and must / must-not checks |
+
+**In CI**, Tier 2 needs no secrets: it installs Ollama on the runner, pulls
+both models (cached between runs) and runs the eval on CPU. PRs and pushes to
+the default branch run a fixed stratified quarter of the set (17 questions);
+a nightly schedule and manual runs (Actions → CI → Run workflow) cover all 66.
+The score table goes to the job summary and the full report is uploaded as an
+artifact. Swap models with the `EVAL_GENERATOR_MODEL`, `EVAL_GUARDRAIL_MODEL` and
+`EVAL_JUDGE_MODEL` repository variables. In CI the groundedness guardrail uses
+Qwen 2.5 3B (`GUARDRAIL_MODEL`) instead of letting the 3B generator grade itself:
+Llama 3.2 3B scored its own correct answers 0, so the guardrail refused every
+question. Qwen is also the RAGAS judge there; set `EVAL_GUARDRAIL_MODEL` to a
+third model if you want the two fully separate. Note that CI scores measure the 3B CI generator, not the
+Gemini model deployed to Spaces, so they track regressions in retrieval,
+prompts and guardrail rather than production answer quality.
 
 ---
 
@@ -190,13 +243,14 @@ confidently lying). The threshold is configurable via the
 │   ├── llm.py          # ResilientLLM (Gemini + Groq fallback)
 │   ├── graph.py        # LangGraph state machine (retrieve → generate → grade)
 │   ├── guardrail.py    # Groundedness scoring + apply()
-│   ├── evaluate.py     # RAGAS dataset builder + threshold checker
+│   ├── evaluate.py     # Test-set schema, behaviour checks, RAGAS, gates
 │   └── api.py          # FastAPI app with /health and /query
 ├── docs/corpus/        # Markdown knowledge base (billing, auth, deployment)
-├── eval/testset.json   # Human-written Q&A pairs for RAGAS
+├── eval/testset.json   # 66 answerable / unanswerable / adversarial questions
+├── eval/thresholds.json # Eval pass/fail gates
 ├── scripts/
 │   ├── build_index.py  # CLI: embed corpus into Chroma
-│   └── run_eval.py     # CLI: run RAGAS and check thresholds
+│   └── run_eval.py     # CLI: run the eval, write a report, check gates
 ├── tests/              # Pytest test suite (Tier 1: no API keys required)
 ├── app.py              # Gradio entrypoint for Hugging Face Spaces
 ├── requirements.txt    # HF Spaces dependency list
