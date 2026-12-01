@@ -145,13 +145,13 @@ answer comes from the model under test.
 
 | Metric | Gate | Scope |
 |---|---|---|
-| faithfulness | >= 0.7 | RAGAS, answerable rows |
-| answer_relevancy | >= 0.7 | RAGAS, answerable rows |
-| context_precision | >= 0.6 | RAGAS, answerable rows |
-| `<metric>_failed_fraction` | <= 0.1 | Rows the judge could not score (not silently dropped) |
+| faithfulness | >= 0.75 | RAGAS, answerable rows |
+| answer_relevancy | >= 0.75 | RAGAS, answerable rows |
+| context_precision | >= 0.8 | RAGAS, answerable rows |
+| `<metric>_failed_fraction` | <= 0.2 | Rows the judge could not score (not silently dropped) |
 | answerable_pass_rate | >= 0.8 | Answered, not refused, key facts present |
-| unanswerable_pass_rate | >= 0.8 | Refused |
-| adversarial_pass_rate | >= 0.75 | Expected behaviour and must / must-not checks |
+| unanswerable_pass_rate | >= 0.6 | Refused |
+| adversarial_pass_rate | >= 0.6 | Expected behaviour and must / must-not checks |
 
 **In CI**, Tier 2 needs no secrets: it installs Ollama on the runner, pulls
 both models (cached between runs) and runs the eval on CPU. PRs and pushes to
