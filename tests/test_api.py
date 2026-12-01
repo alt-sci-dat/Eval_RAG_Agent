@@ -5,10 +5,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rag.api import ConfigError, create_app
+from rag.auth import AuthConfig, mint_dev_token
 from rag.config import get_settings
 
-KEY = "test-key-123"
-AUTH = {"X-API-Key": KEY}
+AUTH_CFG = AuthConfig(mode="dev", dev_secret="test-secret-" + "x" * 32)
+
+
+def _bearer(sub="alice", roles=(), cfg=AUTH_CFG):
+    return {"Authorization": f"Bearer {mint_dev_token(cfg, sub, roles)}"}
+
+
+AUTH = _bearer()
+ADMIN = _bearer("root", ["admin"])
 
 
 class _FakeApp:
@@ -33,8 +41,7 @@ class _SlowApp:
 def _settings(**overrides):
     base = dataclasses.replace(
         get_settings(),
-        api_keys=(KEY,),
-        allow_anonymous=False,
+        auth=AUTH_CFG,
         rate_limit_per_minute=0,
     )
     return dataclasses.replace(base, **overrides)
@@ -57,28 +64,66 @@ def test_query_returns_answer_and_sources():
     assert body["sources"] == ["auth.md"]
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-API-Key": "wrong"}])
-def test_query_rejects_missing_or_wrong_key(headers):
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Authorization": "Bearer not-a-token"},
+        {"Authorization": "Basic YWxpY2U6cHc="},
+        _bearer(cfg=AuthConfig(mode="dev", dev_secret="another-secret-" + "y" * 32)),
+    ],
+)
+def test_query_rejects_missing_or_invalid_token(headers):
     r = _client().post("/query", json={"question": "hi"}, headers=headers)
     assert r.status_code == 401
-    assert r.headers["WWW-Authenticate"] == "X-API-Key"
+    assert r.headers["WWW-Authenticate"].startswith("Bearer")
 
 
-def test_any_configured_key_is_accepted():
-    c = _client(api_keys=("a", "b"))
-    assert c.post("/query", json={"question": "hi"}, headers={"X-API-Key": "b"}).status_code == 200
-
-
-def test_anonymous_mode_allows_no_key():
-    c = _client(api_keys=(), allow_anonymous=True)
+def test_anonymous_mode_allows_no_token():
+    c = _client(auth=AuthConfig(mode="none"))
     assert c.post("/query", json={"question": "hi"}).status_code == 200
 
 
-def test_startup_fails_without_keys_unless_anonymous_allowed():
-    app = create_app(graph=_FakeApp(), settings=_settings(api_keys=()))
+@pytest.mark.parametrize(
+    "auth",
+    [AuthConfig(), AuthConfig(mode="oidc", issuer="https://idp"), AuthConfig(mode="dev")],
+)
+def test_startup_fails_with_unsafe_auth_config(auth):
+    app = create_app(graph=_FakeApp(), settings=_settings(auth=auth))
     with pytest.raises(ConfigError):
         with TestClient(app):
             pass
+
+
+def test_me_reports_identity_and_roles():
+    r = _client().get("/me", headers=ADMIN)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["subject"] == "root"
+    assert body["roles"] == ["admin", "user"]
+    assert body["id"].startswith("u_")
+
+
+def test_user_role_can_be_required():
+    gated = dataclasses.replace(AUTH_CFG, user_roles=("rag-user",))
+    c = _client(auth=gated)
+    r = c.post("/query", json={"question": "hi"}, headers=_bearer(cfg=gated))
+    assert r.status_code == 403
+    assert "insufficient_scope" in r.headers["WWW-Authenticate"]
+    ok = _bearer(roles=["rag-user"], cfg=gated)
+    assert c.post("/query", json={"question": "hi"}, headers=ok).status_code == 200
+
+
+def test_reload_index_is_admin_only(monkeypatch):
+    import rag.api as api
+
+    monkeypatch.setattr(api, "_build_default_graph", lambda settings: _FakeApp())
+    c = _client()
+    assert c.post("/admin/reload-index", headers=AUTH).status_code == 403
+    assert c.post("/admin/reload-index").status_code == 401
+    r = c.post("/admin/reload-index", headers=ADMIN)
+    assert r.status_code == 200 and r.json() == {"status": "reloaded"}
+    assert c.post("/query", json={"question": "hi"}, headers=AUTH).status_code == 200
 
 
 def test_rate_limit_returns_429_with_retry_after():
@@ -90,16 +135,19 @@ def test_rate_limit_returns_429_with_retry_after():
     assert int(r.headers["Retry-After"]) >= 1
 
 
-def test_rate_limit_is_per_key():
-    c = _client(api_keys=("a", "b"), rate_limit_per_minute=1)
-    assert c.post("/query", json={"question": "hi"}, headers={"X-API-Key": "a"}).status_code == 200
-    assert c.post("/query", json={"question": "hi"}, headers={"X-API-Key": "a"}).status_code == 429
-    assert c.post("/query", json={"question": "hi"}, headers={"X-API-Key": "b"}).status_code == 200
-
-
-def test_invalid_key_does_not_consume_rate_limit():
+def test_rate_limit_is_per_user():
     c = _client(rate_limit_per_minute=1)
-    assert c.post("/query", json={"question": "hi"}, headers={"X-API-Key": "x"}).status_code == 401
+    a, a_again, b = _bearer("a"), _bearer("a"), _bearer("b")
+    assert c.post("/query", json={"question": "hi"}, headers=a).status_code == 200
+    # A fresh token for the same user shares the same bucket.
+    assert c.post("/query", json={"question": "hi"}, headers=a_again).status_code == 429
+    assert c.post("/query", json={"question": "hi"}, headers=b).status_code == 200
+
+
+def test_invalid_token_does_not_consume_rate_limit():
+    c = _client(rate_limit_per_minute=1)
+    bad = {"Authorization": "Bearer x"}
+    assert c.post("/query", json={"question": "hi"}, headers=bad).status_code == 401
     assert c.post("/query", json={"question": "hi"}, headers=AUTH).status_code == 200
 
 
