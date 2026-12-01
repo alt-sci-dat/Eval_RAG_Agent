@@ -71,9 +71,23 @@ jobs:
           key: models-${{ env.OLLAMA_MODEL }}-${{ env.JUDGE_MODEL }}-${{ hashFiles('src/rag/config.py') }}
           restore-keys: models-${{ env.OLLAMA_MODEL }}-${{ env.JUDGE_MODEL }}-
       - name: Install and start Ollama
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLLAMA_VERSION: ${{ vars.OLLAMA_VERSION || '' }}   # empty = latest release
         run: |
-          curl -fsSL https://ollama.com/install.sh | sh
-          sudo systemctl stop ollama 2>/dev/null || true
+          # Install from the GitHub release (ollama.com/install.sh is not reliably
+          # reachable from runners). Newer releases ship .tar.zst, older .tgz.
+          mkdir -p "$HOME/ollama" /tmp/ollama-dl
+          gh release download $OLLAMA_VERSION --repo ollama/ollama \
+            --pattern 'ollama-linux-amd64.t*' --dir /tmp/ollama-dl
+          f=$(ls /tmp/ollama-dl/ollama-linux-amd64.t* | head -1)
+          case "$f" in
+            *.zst) tar --zstd -xf "$f" -C "$HOME/ollama" ;;
+            *)     tar -xzf "$f" -C "$HOME/ollama" ;;
+          esac
+          echo "$HOME/ollama/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/ollama/bin:$PATH"
+          ollama --version || true
           nohup ollama serve > /tmp/ollama.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:11434/api/version && break; sleep 2; done
           ollama pull "$OLLAMA_MODEL"
