@@ -7,6 +7,9 @@ chroma_db/
 .ruff_cache/
 models/
 .sdd/
+coverage.xml
+.coverage
+.mypy_cache/
 
 # Production deployment
 deploy/k8s/base/secrets.env

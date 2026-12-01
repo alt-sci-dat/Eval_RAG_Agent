@@ -247,7 +247,7 @@ multidict==6.7.1
     # via
     #   aiohttp
     #   yarl
-mypy-extensions==1.1.0
+mypy-extensions==1.2.0
     # via typing-inspect
 narwhals==2.22.1
     # via scikit-learn
@@ -313,42 +313,47 @@ ollama==0.6.3
     # via langchain-ollama
 onnxruntime==1.27.0
     # via chromadb
-opentelemetry-api==1.42.1
+opentelemetry-api==1.45.3
     # via
     #   chromadb
+    #   eval-rag-agent
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
-opentelemetry-exporter-otlp-proto-common==1.42.1
+opentelemetry-exporter-otlp-common==0.66b3
     # via opentelemetry-exporter-otlp-proto-grpc
-opentelemetry-exporter-otlp-proto-grpc==1.42.1
+opentelemetry-exporter-otlp-proto-common==1.45.3
+    # via opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-exporter-otlp-proto-grpc==1.45.3
     # via chromadb
-opentelemetry-instrumentation==0.63b1
+opentelemetry-instrumentation==0.66b3
     # via
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
-opentelemetry-instrumentation-asgi==0.63b1
+opentelemetry-instrumentation-asgi==0.66b3
     # via opentelemetry-instrumentation-fastapi
-opentelemetry-instrumentation-fastapi==0.63b1
+opentelemetry-instrumentation-fastapi==0.66b3
     # via chromadb
-opentelemetry-proto==1.42.1
+opentelemetry-proto==1.45.3
     # via
     #   opentelemetry-exporter-otlp-proto-common
     #   opentelemetry-exporter-otlp-proto-grpc
-opentelemetry-sdk==1.42.1
+opentelemetry-sdk==1.45.3
     # via
     #   chromadb
+    #   eval-rag-agent
+    #   opentelemetry-exporter-otlp-common
     #   opentelemetry-exporter-otlp-proto-grpc
-opentelemetry-semantic-conventions==0.63b1
+opentelemetry-semantic-conventions==0.66b3
     # via
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
     #   opentelemetry-sdk
-opentelemetry-util-http==0.63b1
+opentelemetry-util-http==0.66b3
     # via
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
@@ -380,6 +385,8 @@ pillow==12.2.0
     # via gradio
 posthog==7.19.1
     # via chromadb
+prometheus-client==0.26.0
+    # via eval-rag-agent
 propcache==0.5.2
     # via
     #   aiohttp

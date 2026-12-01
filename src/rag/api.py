@@ -13,6 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from rag.auth import ROLE_ADMIN, ROLE_USER, AuthConfigError, Authenticator, AuthError, Principal
+from rag.observability import install_observability
 from rag.security import BodySizeLimitMiddleware, build_rate_limiter, retry_after_header
 
 logger = logging.getLogger(__name__)
@@ -144,8 +145,10 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
         yield
 
     app = FastAPI(title="Evaluated RAG Agent", lifespan=lifespan)
-    # install_observability(app)  # reserved for the observability module
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
+    # Added after the body limit so its middleware is outermost: 413s get a request
+    # ID, a metric and an access-log line too.
+    install_observability(app)
 
     if graph is not None:
         app.state.graph = graph

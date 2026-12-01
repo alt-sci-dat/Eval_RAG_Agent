@@ -135,7 +135,7 @@ class RedisRateLimiter:
         return self.per_minute > 0
 
     def acquire(self, key: str) -> float:
-        if not self.enabled:
+        if not self.enabled or self._script is None:
             return 0.0
         try:
             wait = self._script(keys=[self._prefix + key], args=[self._rate, self.per_minute])

@@ -150,7 +150,7 @@ def run_testset(app, testset: list[dict], stop_on_error: bool = False) -> list[d
     the run early and the rows answered so far are returned, instead of losing
     them all.
     """
-    records = []
+    records: list[dict] = []
     for row in testset:
         try:
             out = app.invoke({"question": row["question"]})
@@ -254,7 +254,7 @@ def run_ragas(dataset: dict, llm, embeddings, run_config=None) -> tuple[dict[str
         embeddings=embeddings,
         run_config=run_config,
     )
-    df = result.to_pandas()
+    df = result.to_pandas()  # type: ignore[union-attr]  # evaluate() returns a result here
     per_row = [
         {m: _clean(df[m].iloc[i]) for m in RAGAS_METRICS} for i in range(len(df))
     ]

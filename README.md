@@ -190,12 +190,44 @@ uv export --frozen --no-dev --extra ui --no-hashes --output-file requirements.tx
 All Tier 1 tests are deterministic and require no API keys:
 
 ```bash
-uv run python -m pytest -m "not llm"
-# Expected: all pass (tests that download the MiniLM model need network access)
+uv run python -m pytest -m "not llm" --cov   # tests + coverage gate (fail_under in pyproject)
+uv run mypy                                  # type-check src/rag
+uv run ruff check .                          # lint
+./scripts/audit_deps.sh                      # pip-audit against .pip-audit-baseline
 ```
 
 LLM-dependent tests (marked `@pytest.mark.llm`) are skipped automatically when
 `GEMINI_API_KEY` is not set.
+
+CI runs lint, mypy and the coverage-gated tests on every push and PR
+(`.github/workflows/ci.yml`). `.github/workflows/security.yml` runs pip-audit on PRs,
+on `main` and weekly; it fails on any vulnerability not listed in `.pip-audit-baseline`,
+which records the known, accepted findings. Dependabot (`.github/dependabot.yml`) opens
+weekly grouped upgrade PRs for Python packages and GitHub Actions.
+
+---
+
+## Observability
+
+The API (`rag.api`) is instrumented by `src/rag/observability.py`:
+
+- **Structured logs.** One JSON object per line on stdout with `request_id`, and
+  `trace_id`/`span_id` when tracing is on. Each request ends with a `request completed`
+  line carrying route, status, `duration_ms`, LLM call count, input/output tokens and
+  estimated cost in USD. Set `LOG_FORMAT=text` for human-readable local logs.
+- **Request IDs.** An incoming `X-Request-ID` is kept (if it is a safe token) or a new
+  one is generated; it is returned in the response header and attached to every log line.
+- **Metrics** at `GET /metrics` (Prometheus format; disable with `METRICS_ENABLED=false`):
+  `http_requests_total`, `http_request_duration_seconds`, `llm_requests_total`,
+  `llm_request_duration_seconds`, `llm_tokens_total{kind=input|output}`,
+  `llm_cost_usd_total`, `llm_fallbacks_total`, `rag_groundedness_score`,
+  `rag_refusals_total`. Costs use list prices in `DEFAULT_PRICES`; override them with
+  `LLM_PRICES_JSON` when providers change pricing.
+- **Tracing.** OpenTelemetry spans for each HTTP request, each graph node
+  (`rag.retrieve`, `rag.generate`, `rag.grade`) and each LLM call (with model and token
+  attributes). Spans are exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and the
+  `otlp` extra is installed (`uv sync --extra otlp`); this works with any OTLP backend
+  (Jaeger, Tempo, Honeycomb, Datadog, Grafana Cloud).
 
 ---
 

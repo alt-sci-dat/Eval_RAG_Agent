@@ -13,8 +13,11 @@ spec:
   rules:
     - host: rag.example.com
       http:
+        # Only the public API is routed. /metrics (usage, cost, error rates) stays
+        # internal for Prometheus to scrape from inside the cluster; add new public
+        # endpoints here.
         paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service: {name: api, port: {name: http}}
+          - {path: /query, pathType: Exact, backend: {service: {name: api, port: {name: http}}}}
+          - {path: /me, pathType: Exact, backend: {service: {name: api, port: {name: http}}}}
+          - {path: /health, pathType: Exact, backend: {service: {name: api, port: {name: http}}}}
+          - {path: /admin, pathType: Prefix, backend: {service: {name: api, port: {name: http}}}}
