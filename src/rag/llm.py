@@ -38,6 +38,27 @@ def _usage(message: Any) -> tuple[int, int]:
         return 0, 0
 
 
+def _text(message: Any) -> str:
+    """Plain text of a chat model reply.
+
+    langchain v1 providers (notably langchain-google-genai 4.x) may return
+    ``content`` as a list of content blocks instead of a string; keep only the
+    text blocks so callers always get a ``str``.
+    """
+    content = getattr(message, "content", message)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text", "")))
+        return "".join(parts)
+    return str(content)
+
+
 def _instrumented_invoke(model: ChatModel, prompt: str, role: str) -> str:
     provider, name = _describe(model)
     with tracer.start_as_current_span(f"llm.{provider}") as span:
@@ -57,7 +78,7 @@ def _instrumented_invoke(model: ChatModel, prompt: str, role: str) -> str:
         METRICS.llm_calls.labels(provider, name, "success").inc()
         input_tokens, output_tokens = _usage(message)
         record_llm_usage(provider, name, input_tokens, output_tokens)
-        return message.content
+        return _text(message)
 
 
 class ResilientLLM:

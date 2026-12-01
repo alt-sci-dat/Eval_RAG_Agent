@@ -24,3 +24,17 @@ def test_falls_back_to_secondary():
 def test_uses_primary_when_ok():
     llm = ResilientLLM(primary=_Ok("hi from gemini"), secondary=_Fail())
     assert llm.invoke("q") == "hi from gemini"
+
+
+def test_text_handles_langchain_v1_content_blocks():
+    from types import SimpleNamespace
+
+    from rag.llm import _text
+
+    assert _text(SimpleNamespace(content="plain")) == "plain"
+    blocks = [
+        {"type": "thinking", "thinking": "hidden"},
+        {"type": "text", "text": "Hello, "},
+        "world",
+    ]
+    assert _text(SimpleNamespace(content=blocks)) == "Hello, world"

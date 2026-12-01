@@ -2,20 +2,12 @@
 # CI fails on any vulnerability NOT listed here. Remove lines as upgrades land;
 # never add a line without a note in the PR saying why the risk is accepted.
 # Format: <vuln id>  # <package> <locked version> -> fixed in <versions>
-PYSEC-2026-2192  # langchain 0.3.30 -> 1.3.9
-PYSEC-2026-2193  # langchain-core 0.3.86 -> 1.2.22
-PYSEC-2026-2447  # diskcache 5.6.3 -> none
-PYSEC-2026-2562  # langchain-core 0.3.86 -> 1.2.11
-PYSEC-2026-2573  # langgraph-checkpoint 3.0.1 -> 4.1.1
-PYSEC-2026-2574  # langgraph-checkpoint 3.0.1 -> 4.0.0
-PYSEC-2026-2575  # langgraph-sdk 0.2.15 -> 0.3.15
-PYSEC-2026-3813  # chromadb 1.5.9 -> none
-PYSEC-2026-3814  # chromadb 1.5.9 -> none
-PYSEC-2026-3815  # chromadb 1.5.9 -> none
-PYSEC-2026-4240  # langgraph-sdk 0.2.15 -> 0.4.4
-PYSEC-2026-76  # langchain-openai 0.3.35 -> 1.1.14
-PYSEC-2026-77  # langchain-text-splitters 0.3.11 -> 1.1.2
-PYSEC-2026-83  # langgraph 0.6.11 -> 1.0.10rc1
 # chromadb: no fixed release exists. All four advisories target the Chroma HTTP server
 # (`chroma run`); this app only uses the embedded PersistentClient, never the server.
 CVE-2026-45829  # chromadb 1.5.9 -> none
+PYSEC-2026-3813  # chromadb 1.5.9 -> none
+PYSEC-2026-3814  # chromadb 1.5.9 -> none
+PYSEC-2026-3815  # chromadb 1.5.9 -> none
+# diskcache: no fixed release exists. Unsafe pickle loading from a cache directory an
+# attacker can write to; pulled in only by ragas in the offline `eval` extra, not the API.
+PYSEC-2026-2447  # diskcache 5.6.3 -> none
