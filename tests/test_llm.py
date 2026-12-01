@@ -69,3 +69,16 @@ def test_grader_defaults_to_none_and_builds_when_set():
     assert get_grader_llm(_settings(guardrail_model="")) is None
     g = get_grader_llm(_settings(llm_provider="ollama", guardrail_model="qwen2.5:3b"))
     assert g._primary.model == "qwen2.5:3b"
+
+
+def test_gemini_rate_limiter_is_shared_by_generator_and_grader():
+    from rag.llm import gemini_rate_limiter, get_grader_llm, get_llm
+
+    assert gemini_rate_limiter(0) is None
+    s = _settings(llm_provider="gemini", gemini_api_key="x", llm_rpm=8,
+                  guardrail_provider="gemini", guardrail_model="gemini-2.5-flash-lite")
+    gen = get_llm(s, fallback=False)._primary
+    grader = get_grader_llm(s)._primary
+    assert gen.rate_limiter is not None
+    assert gen.rate_limiter is grader.rate_limiter is gemini_rate_limiter(8)
+    assert get_llm(_settings(gemini_api_key="x", llm_rpm=0))._primary.rate_limiter is None

@@ -29,14 +29,9 @@ def get_llm(settings, fallback: bool = True) -> ResilientLLM:
         return ResilientLLM(primary=_ollama(settings, settings.ollama_model))
     if settings.llm_provider != "gemini":
         raise ValueError(f"Unknown LLM_PROVIDER {settings.llm_provider!r}; use 'gemini' or 'ollama'")
-    from langchain_google_genai import ChatGoogleGenerativeAI
     from langchain_groq import ChatGroq
 
-    primary = ChatGoogleGenerativeAI(
-        model=settings.gemini_model,
-        google_api_key=settings.gemini_api_key,
-        temperature=0,
-    )
+    primary = _gemini(settings, settings.gemini_model)
     secondary = None
     if fallback and settings.groq_api_key:
         secondary = ChatGroq(
@@ -55,18 +50,44 @@ def get_grader_llm(settings) -> ResilientLLM | None:
     if provider == "ollama":
         return ResilientLLM(primary=_ollama(settings, settings.guardrail_model))
     if provider == "gemini":
-        from langchain_google_genai import ChatGoogleGenerativeAI
-
-        return ResilientLLM(primary=ChatGoogleGenerativeAI(
-            model=settings.guardrail_model, google_api_key=settings.gemini_api_key,
-            temperature=0,
-        ))
+        return ResilientLLM(primary=_gemini(settings, settings.guardrail_model))
     raise ValueError(f"Unknown GUARDRAIL_PROVIDER {provider!r}; use 'gemini' or 'ollama'")
 
 
 def generator_model(settings) -> str:
     """Name of the model that generates answers (fallback excluded)."""
     return settings.ollama_model if settings.llm_provider == "ollama" else settings.gemini_model
+
+
+_LIMITERS: dict[float, object] = {}
+
+
+def gemini_rate_limiter(rpm: float):
+    """One shared limiter per requests-per-minute value, or None when rpm <= 0.
+
+    Free-tier Gemini quotas are per project, so generation and guardrail
+    grading must draw from the same bucket.
+    """
+    if rpm <= 0:
+        return None
+    if rpm not in _LIMITERS:
+        from langchain_core.rate_limiters import InMemoryRateLimiter
+
+        _LIMITERS[rpm] = InMemoryRateLimiter(
+            requests_per_second=rpm / 60, check_every_n_seconds=0.1, max_bucket_size=1
+        )
+    return _LIMITERS[rpm]
+
+
+def _gemini(settings, model: str):
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    return ChatGoogleGenerativeAI(
+        model=model,
+        google_api_key=settings.gemini_api_key,
+        temperature=0,
+        rate_limiter=gemini_rate_limiter(settings.llm_rpm),
+    )
 
 
 def _ollama(settings, model: str):

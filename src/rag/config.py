@@ -27,6 +27,7 @@ class Settings:
     chunk_size: int
     chunk_overlap: int
     top_k: int
+    llm_rpm: float
     gemini_api_key: str | None
     groq_api_key: str | None
 
@@ -63,6 +64,9 @@ def get_settings() -> Settings:
         chunk_size=int(os.getenv("CHUNK_SIZE", "800")),
         chunk_overlap=int(os.getenv("CHUNK_OVERLAP", "120")),
         top_k=int(os.getenv("TOP_K", "4")),
+        # Client-side cap on Gemini requests per minute, shared by generation and
+        # guardrail grading (0 = no cap). Lets the eval fit a free-tier quota.
+        llm_rpm=float(os.getenv("LLM_RPM", "0") or 0),
         gemini_api_key=os.getenv("GEMINI_API_KEY"),
         groq_api_key=os.getenv("GROQ_API_KEY"),
     )
