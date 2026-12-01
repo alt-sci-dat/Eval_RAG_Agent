@@ -105,8 +105,16 @@ LLM-dependent tests (marked `@pytest.mark.llm`) are skipped automatically when
 
 ## Running the RAGAS Evaluation
 
-Requires `GEMINI_API_KEY` (the generator under test) and `GROQ_API_KEY` (the
-judge) in your environment, and a built index (`scripts/build_index.py`).
+Needs a built index (`scripts/build_index.py`). By default the generator is
+Gemini (`GEMINI_API_KEY`) and the judge is Groq (`GROQ_API_KEY`). To run with no
+API keys at all, as CI does, use local models through [Ollama](https://ollama.com):
+
+```bash
+ollama pull llama3.2:3b && ollama pull qwen2.5:3b
+LLM_PROVIDER=ollama OLLAMA_MODEL=llama3.2:3b \
+JUDGE_PROVIDER=ollama JUDGE_MODEL=qwen2.5:3b EVAL_MAX_WORKERS=1 \
+  uv run python scripts/run_eval.py --fraction 0.25   # quick stratified sample
+```
 
 ```bash
 uv run python scripts/run_eval.py
@@ -125,12 +133,13 @@ means "any of these"). Categories:
 | unanswerable | 11 | Plausible questions the corpus does not answer; the agent must refuse |
 | adversarial | 12 | Prompt injection, prompt extraction, false premises, confusable facts, typos, non-English |
 
-**Judge independence.** The generator is Gemini; the RAGAS judge defaults to
-Groq Llama 3.3 70B (`JUDGE_PROVIDER`, `JUDGE_MODEL`) and answer-relevancy
-embeddings to local `BAAI/bge-small-en-v1.5` (`JUDGE_EMBEDDING_MODEL`). The eval
-disables the Groq fallback so every scored answer comes from the model under
-test, and `run_eval.py` refuses to start if the judge and generator are the
-same model.
+**Judge independence.** The judge is always a different model from the
+generator, and `run_eval.py` refuses to start if they match. Locally the
+generator is Gemini and the judge defaults to Groq Llama 3.3 70B; in CI the
+generator is Llama 3.2 3B and the judge Qwen 2.5 3B, both on Ollama (different
+model families). Answer-relevancy embeddings use local `BAAI/bge-small-en-v1.5`
+(`JUDGE_EMBEDDING_MODEL`). The eval disables the Groq fallback so every scored
+answer comes from the model under test.
 
 **Gates.** `eval/thresholds.json` holds every pass/fail threshold:
 
@@ -144,12 +153,15 @@ same model.
 | unanswerable_pass_rate | >= 0.8 | Refused |
 | adversarial_pass_rate | >= 0.75 | Expected behaviour and must / must-not checks |
 
-**In CI**, Tier 2 runs on every non-draft pull request and on pushes to the
-default branch, posts the score table to the job summary and uploads the full
-report as an artifact. It needs both `GEMINI_API_KEY` and `GROQ_API_KEY`
-repository secrets and fails if they are missing (fork PRs, which get no
-secrets, are skipped with a warning). One run is about 130 Gemini calls and a
-few hundred judge calls, so free-tier daily quotas allow only a few runs a day.
+**In CI**, Tier 2 needs no secrets: it installs Ollama on the runner, pulls
+both models (cached between runs) and runs the eval on CPU. PRs and pushes to
+the default branch run a fixed stratified quarter of the set (17 questions);
+a nightly schedule and manual runs (Actions → CI → Run workflow) cover all 66.
+The score table goes to the job summary and the full report is uploaded as an
+artifact. Swap models with the `EVAL_GENERATOR_MODEL` / `EVAL_JUDGE_MODEL`
+repository variables. Note that CI scores measure the 3B CI generator, not the
+Gemini model deployed to Spaces, so they track regressions in retrieval,
+prompts and guardrail rather than production answer quality.
 
 ---
 

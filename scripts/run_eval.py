@@ -1,8 +1,10 @@
 """Run the full eval and exit non-zero if any threshold fails.
 
-1. Runs the agent (Gemini only, no fallback) on every row of eval/testset.json.
+1. Runs the agent (LLM_PROVIDER, fallback disabled) on eval/testset.json, or on a
+   stratified sample of it with --fraction.
 2. Scores answerable rows with RAGAS, using a judge model that is NOT the
-   generator (JUDGE_PROVIDER / JUDGE_MODEL, default Groq Llama 3.3 70B).
+   generator (JUDGE_PROVIDER / JUDGE_MODEL). CI runs both on local Ollama
+   models, so no API keys are needed.
 3. Scores refusal / adversarial behaviour with deterministic checks.
 4. Compares everything with eval/thresholds.json and writes a JSON report and a
    Markdown summary (to $GITHUB_STEP_SUMMARY when running in Actions).
@@ -26,10 +28,11 @@ from rag.evaluate import (
     load_thresholds,
     run_ragas,
     run_testset,
+    stratified_sample,
     to_ragas_dataset,
 )
 from rag.graph import build_graph
-from rag.llm import get_judge_llm, get_llm
+from rag.llm import generator_model, get_judge_llm, get_llm
 from rag.vectorstore import get_embeddings, load_vectorstore
 
 
@@ -38,7 +41,7 @@ def _markdown(report: dict) -> str:
         f"## RAG eval: {'PASSED' if report['passed'] else 'FAILED'}",
         "",
         f"Generator `{report['generator_model']}` · judge `{report['judge_model']}` "
-        f"· {report['testset_size']} questions",
+        f"· {report['questions_run']} of {report['testset_size']} questions",
         "",
         "| Metric | Score | Gate |",
         "|---|---|---|",
@@ -67,24 +70,30 @@ def main() -> None:
     ap.add_argument("--testset", default="eval/testset.json")
     ap.add_argument("--thresholds", default="eval/thresholds.json")
     ap.add_argument("--out", default="eval/results/report.json")
+    ap.add_argument("--fraction", type=float, default=float(os.getenv("EVAL_FRACTION", "1")),
+                    help="Run a deterministic stratified sample (e.g. 0.3 on PRs).")
     ap.add_argument("--max-workers", type=int, default=int(os.getenv("EVAL_MAX_WORKERS", "2")),
-                    help="Concurrent judge calls; keep low for free-tier rate limits.")
+                    help="Concurrent judge calls; 1 for a local CPU model.")
+    ap.add_argument("--timeout", type=int, default=int(os.getenv("EVAL_TIMEOUT", "180")),
+                    help="Seconds per judge call; raise for slow local models.")
     args = ap.parse_args()
 
     s = get_settings()
-    assert_judge_independent([s.gemini_model], s.judge_model)
+    gen_model = generator_model(s)
+    assert_judge_independent([gen_model], s.judge_model)
 
     testset = load_testset(args.testset)
     thresholds = load_thresholds(args.thresholds)
     min_size = json.loads(Path(args.thresholds).read_text()).get("min_testset_size", 0)
     if len(testset) < min_size:
         sys.exit(f"Test set has {len(testset)} rows; at least {min_size} required.")
+    selected = stratified_sample(testset, args.fraction)
 
     # Generator: primary model only, so every scored answer comes from the
     # model under test and never from the judge's model family.
     vs = load_vectorstore(get_embeddings(s.embedding_model), s.chroma_dir, s.collection_name)
     app = build_graph(vs, get_llm(s, fallback=False), s)
-    records = run_testset(app, testset)
+    records = run_testset(app, selected)
 
     from langchain_huggingface import HuggingFaceEmbeddings
     from ragas.embeddings import LangchainEmbeddingsWrapper
@@ -96,7 +105,8 @@ def main() -> None:
         to_ragas_dataset(answerable),
         LangchainLLMWrapper(get_judge_llm(s)),
         LangchainEmbeddingsWrapper(HuggingFaceEmbeddings(model_name=s.judge_embedding_model)),
-        run_config=RunConfig(max_workers=args.max_workers, max_retries=10, max_wait=60),
+        run_config=RunConfig(timeout=args.timeout, max_workers=args.max_workers,
+                             max_retries=10, max_wait=60),
     )
     for rec, row_scores in zip(answerable, per_row):
         rec["ragas"] = row_scores
@@ -107,10 +117,12 @@ def main() -> None:
     report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "commit": os.getenv("GITHUB_SHA"),
-        "generator_model": s.gemini_model,
+        "generator_model": f"{s.llm_provider}:{gen_model}",
         "judge_model": f"{s.judge_provider}:{s.judge_model}",
         "judge_embedding_model": s.judge_embedding_model,
         "testset_size": len(testset),
+        "questions_run": len(selected),
+        "fraction": args.fraction,
         "scores": scores,
         "thresholds": thresholds,
         "failures": failures,

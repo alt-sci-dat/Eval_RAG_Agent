@@ -50,3 +50,14 @@ def test_judge_requires_key_and_known_provider():
         get_judge_llm(_settings(judge_provider="openai"))
     judge = get_judge_llm(_settings(judge_provider="groq", groq_api_key="k"))
     assert judge.model_name == "llama-3.3-70b-versatile"
+
+
+def test_ollama_generator_and_judge_need_no_keys():
+    from rag.llm import generator_model, get_judge_llm, get_llm
+
+    s = _settings(llm_provider="ollama", ollama_model="llama3.2:3b", judge_provider="ollama",
+                  judge_model="qwen2.5:3b", gemini_api_key=None, groq_api_key=None)
+    assert generator_model(s) == "llama3.2:3b"
+    assert get_llm(s)._secondary is None
+    judge = get_judge_llm(s)
+    assert judge.model == "qwen2.5:3b" and judge.num_ctx == 8192

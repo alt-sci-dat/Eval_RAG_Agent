@@ -85,6 +85,28 @@ def load_testset(path: str) -> list[dict]:
     return rows
 
 
+def stratified_sample(testset: list[dict], fraction: float) -> list[dict]:
+    """Deterministic, evenly spaced sample of each category (at least 1 per category).
+
+    Used on PRs, where running every question on a CPU runner is too slow. The
+    same rows are picked every time, so PR runs are comparable with each other.
+    """
+    if not 0 < fraction <= 1:
+        raise ValueError("fraction must be in (0, 1]")
+    if fraction == 1:
+        return list(testset)
+    picked: list[dict] = []
+    for cat in CATEGORIES:
+        rows = [r for r in testset if r["category"] == cat]
+        if not rows:
+            continue
+        k = max(1, round(len(rows) * fraction))
+        step = len(rows) / k
+        picked += [rows[int(i * step)] for i in range(k)]
+    order = {id(r): i for i, r in enumerate(testset)}
+    return sorted(picked, key=lambda r: order[id(r)])
+
+
 # --------------------------------------------------------------------------- #
 # Running the agent
 # --------------------------------------------------------------------------- #

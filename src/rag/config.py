@@ -10,6 +10,9 @@ load_dotenv()
 
 @dataclass(frozen=True)
 class Settings:
+    llm_provider: str
+    ollama_model: str
+    ollama_base_url: str
     gemini_model: str
     groq_model: str
     embedding_model: str
@@ -28,14 +31,19 @@ class Settings:
 
 def get_settings() -> Settings:
     return Settings(
+        # Generator provider: "gemini" (default, with Groq fallback) or "ollama"
+        # (local open model, no API key; what CI uses for the eval).
+        llm_provider=os.getenv("LLM_PROVIDER", "gemini").strip().lower(),
+        ollama_model=os.getenv("OLLAMA_MODEL", "llama3.2:3b"),
+        ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
         groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
         embedding_model=os.getenv(
             "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
         ),
-        # Eval judge. Must differ from the model under test (gemini_model): a
-        # model grading its own answers inflates scores. The eval disables the
-        # Groq fallback, so the Llama judge never grades its own output.
+        # Eval judge ("groq", "gemini" or "ollama"). Must differ from the model
+        # under test: a model grading its own answers inflates scores. The eval
+        # disables the Groq fallback, so the Llama judge never grades its own output.
         judge_provider=os.getenv("JUDGE_PROVIDER", "groq").strip().lower(),
         judge_model=os.getenv("JUDGE_MODEL", "llama-3.3-70b-versatile"),
         # Local embeddings used only by RAGAS answer_relevancy; a different model

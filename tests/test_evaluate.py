@@ -177,3 +177,17 @@ def test_judge_must_differ_from_generator():
     with pytest.raises(ValueError, match="also a generator"):
         assert_judge_independent(["gemini-2.5-flash"], "models/Gemini-2.5-Flash")
     assert_judge_independent(["gemini-2.5-flash"], "llama-3.3-70b-versatile")
+
+
+# ---------------------------------------------------------------- sampling
+def test_stratified_sample_is_deterministic_and_covers_categories():
+    from rag.evaluate import stratified_sample
+
+    ts = load_testset("eval/testset.json")
+    a = stratified_sample(ts, 0.25)
+    assert a == stratified_sample(ts, 0.25)
+    assert {r["category"] for r in a} == {"answerable", "unanswerable", "adversarial"}
+    assert 12 <= len(a) <= 20
+    assert stratified_sample(ts, 1) == ts
+    with pytest.raises(ValueError):
+        stratified_sample(ts, 0)
