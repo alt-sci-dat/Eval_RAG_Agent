@@ -121,6 +121,8 @@ def run_testset(app, testset: list[dict]) -> list[dict]:
                 "answer": out["answer"],
                 "contexts": [d.page_content for d in out["documents"]],
                 "groundedness": out.get("groundedness"),
+                "draft_answer": out.get("draft_answer"),
+                "grade_raw": out.get("grade_raw"),
             }
         )
     return records

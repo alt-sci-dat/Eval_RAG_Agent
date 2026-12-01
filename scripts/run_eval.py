@@ -63,11 +63,17 @@ def _markdown(report: dict) -> str:
             lines.append(f"- `{r['id']}` ({r['category']}): {'; '.join(r['behavior_failures'])}")
         lines += ["", "</details>"]
     lines += ["", "<details><summary>All answers</summary>", "",
-              "| id | groundedness | answer |", "|---|---|---|"]
+              "| id | groundedness | answer | draft before guardrail | grader reply |",
+              "|---|---|---|---|---|"]
     for r in report["rows"]:
         g = r.get("groundedness")
-        ans = " ".join((r.get("answer") or "").split())[:160].replace("|", "\\|")
-        lines.append(f"| `{r['id']}` | {'' if g is None else f'{g:.2f}'} | {ans} |")
+        def cell(text, n=160):
+            return " ".join((text or "").split())[:n].replace("|", "\\|")
+
+        lines.append(
+            f"| `{r['id']}` | {'' if g is None else f'{g:.2f}'} | {cell(r.get('answer'))} "
+            f"| {cell(r.get('draft_answer'))} | {cell(r.get('grade_raw'), 80)} |"
+        )
     lines += ["", "</details>"]
     return "\n".join(lines) + "\n"
 
@@ -136,7 +142,8 @@ def main() -> None:
         "passed": not failures,
         "rows": [
             {k: r.get(k) for k in ("id", "category", "question", "answer",
-                                   "groundedness", "behavior_failures", "ragas")}
+                                   "groundedness", "draft_answer", "grade_raw",
+                                   "behavior_failures", "ragas")}
             for r in records
         ],
     }
