@@ -18,9 +18,13 @@ non-committal answer as 0), so refusal behaviour is measured deterministically.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 CATEGORIES = ("answerable", "unanswerable", "adversarial")
 BEHAVIORS = ("answer", "refuse", "any")
@@ -107,14 +111,54 @@ def stratified_sample(testset: list[dict], fraction: float) -> list[dict]:
     return sorted(picked, key=lambda r: order[id(r)])
 
 
+def rotation_order(testset: list[dict]) -> list[dict]:
+    """Interleave the categories in proportion to their size, so any contiguous
+    window of the result is a mixed sample. Deterministic."""
+    by_cat = [[r for r in testset if r["category"] == c] for c in CATEGORIES]
+    keyed = [
+        ((i + 0.5) / len(rows), ci, r)
+        for ci, rows in enumerate(by_cat)
+        for i, r in enumerate(rows)
+    ]
+    return [r for *_, r in sorted(keyed, key=lambda k: (k[0], k[1]))]
+
+
+def rotating_slice(testset: list[dict], size: int, index: int) -> list[dict]:
+    """Window number ``index`` of ``size`` rows over :func:`rotation_order`.
+
+    Used when a quota allows only a few questions per run (the free-tier Gemini
+    eval): consecutive indexes walk through the whole set and wrap around, so
+    every question is covered every ``ceil(len / size)`` runs.
+    """
+    if size <= 0:
+        raise ValueError("size must be positive")
+    ordered = rotation_order(testset)
+    n = len(ordered)
+    if size >= n:
+        return ordered
+    start = (index * size) % n
+    return [ordered[(start + i) % n] for i in range(size)]
+
+
 # --------------------------------------------------------------------------- #
 # Running the agent
 # --------------------------------------------------------------------------- #
-def run_testset(app, testset: list[dict]) -> list[dict]:
-    """Invoke the agent on every row. Returns one record per row."""
+def run_testset(app, testset: list[dict], stop_on_error: bool = False) -> list[dict]:
+    """Invoke the agent on every row. Returns one record per row.
+
+    With ``stop_on_error`` an exception (typically an exhausted API quota) ends
+    the run early and the rows answered so far are returned, instead of losing
+    them all.
+    """
     records = []
     for row in testset:
-        out = app.invoke({"question": row["question"]})
+        try:
+            out = app.invoke({"question": row["question"]})
+        except Exception as exc:  # noqa: BLE001 - quota errors vary by provider
+            if not stop_on_error:
+                raise
+            logger.warning("Stopping after %d of %d rows: %s", len(records), len(testset), exc)
+            break
         records.append(
             {
                 **row,
@@ -233,6 +277,50 @@ def summarize_ragas(per_row: list[dict]) -> dict[str, float]:
         summary[m] = sum(vals) / len(vals) if vals else 0.0
         summary[f"{m}_failed_fraction"] = (n - len(vals)) / n if n else 1.0
     return summary
+
+
+# --------------------------------------------------------------------------- #
+# Rolling history (runs that each cover only part of the test set)
+# --------------------------------------------------------------------------- #
+HISTORY_FIELDS = ("id", "answer", "groundedness", "draft_answer", "grade_raw", "ragas")
+
+
+def merge_history(
+    history: dict,
+    records: list[dict],
+    testset: list[dict],
+    now: datetime,
+    max_age_days: float,
+) -> dict:
+    """Add this run's rows to ``history`` (``{"rows": {id: row}}``) and drop rows
+    that are older than ``max_age_days`` or no longer in the test set. A
+    question's newest result replaces the older one."""
+    ids = {r["id"] for r in testset}
+    cutoff = now - timedelta(days=max_age_days)
+    rows = {
+        qid: row
+        for qid, row in history.get("rows", {}).items()
+        if qid in ids and datetime.fromisoformat(row["evaluated_at"]) >= cutoff
+    }
+    for rec in records:
+        rows[rec["id"]] = {
+            **{k: rec.get(k) for k in HISTORY_FIELDS},
+            "evaluated_at": now.isoformat(),
+        }
+    return {"rows": rows}
+
+
+def rolling_scores(history: dict, testset: list[dict]) -> tuple[dict[str, float], list[dict]]:
+    """Scores over the latest result for every question in ``history``.
+
+    Behaviour checks are re-run against the current test set, so an edited
+    ``must_contain`` applies to stored answers too. Returns (scores, records).
+    """
+    rows = history.get("rows", {})
+    records = [{**t, **rows[t["id"]]} for t in testset if t["id"] in rows]
+    answerable = [r for r in records if r["category"] == "answerable" and r.get("ragas")]
+    scores = {**summarize_ragas([r["ragas"] for r in answerable]), **behavior_scores(records)}
+    return scores, records
 
 
 # --------------------------------------------------------------------------- #

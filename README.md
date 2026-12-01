@@ -167,6 +167,29 @@ third model if you want the two fully separate. Note that CI scores measure the 
 Gemini model deployed to Spaces, so they track regressions in retrieval,
 prompts and guardrail rather than production answer quality.
 
+**Production model eval.** A second workflow,
+`.github/workflows/eval-production.yml`, evaluates the Gemini model that is
+actually deployed, in its production configuration (Gemini answers and grades
+its own groundedness, Groq fallback off), at no cost:
+
+1. Create a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
+   (no billing needed) and add it as the repository secret `GEMINI_API_KEY`.
+   Without it the workflow skips with a note.
+2. Optionally add a free Groq key as `GROQ_API_KEY`: the judge becomes Groq
+   Llama 3.3 70B. Otherwise the judge is Qwen 2.5 3B on the runner. Either way
+   the judge is a different model family from Gemini.
+
+The free tier allows only a few Gemini requests a day, and each question costs
+two (answer plus guardrail grade). So the workflow runs daily after the quota
+resets, answers a rotating window sized to `GEMINI_DAILY_REQUESTS` (repository
+variable, default 20, so 9 questions), and paces calls to `GEMINI_RPM`
+(default 4). Results are kept in a rolling history: the gate in
+`eval/thresholds.production.json` is checked on the latest result for every
+question from the last 14 days, and is enforced once that covers 90% of the
+set (about a week after the key is added). If the quota runs out mid-run, the
+answers already given are still scored and kept. Set `GEMINI_MODEL` if
+production uses a different model.
+
 ---
 
 ## Deploying to Hugging Face Spaces

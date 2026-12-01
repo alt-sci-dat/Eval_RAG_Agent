@@ -8,3 +8,4 @@ chroma_db/
 models/
 .sdd/
 eval/results/
+eval/history/

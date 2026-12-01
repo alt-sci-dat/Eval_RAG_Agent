@@ -191,3 +191,75 @@ def test_stratified_sample_is_deterministic_and_covers_categories():
     assert stratified_sample(ts, 1) == ts
     with pytest.raises(ValueError):
         stratified_sample(ts, 0)
+
+
+# --------------------------------------------------------------------------- #
+# Quota-limited runs: rotating windows and rolling history
+# --------------------------------------------------------------------------- #
+def test_rotating_slices_cover_the_whole_set_and_mix_categories():
+    from rag.evaluate import rotating_slice
+
+    ts = load_testset("eval/testset.json")
+    size = 10
+    runs = -(-len(ts) // size)  # ceil
+    seen = set()
+    for i in range(runs):
+        window = rotating_slice(ts, size, i)
+        assert len(window) == size
+        assert len({r["category"] for r in window}) >= 2
+        seen |= {r["id"] for r in window}
+    assert seen == {r["id"] for r in ts}
+    assert rotating_slice(ts, size, 3) == rotating_slice(ts, size, 3)
+    assert len(rotating_slice(ts, 500, 0)) == len(ts)
+    with pytest.raises(ValueError):
+        rotating_slice(ts, 0, 0)
+
+
+def test_run_testset_can_stop_early_and_keep_answers():
+    from rag.evaluate import run_testset
+
+    class App:
+        calls = 0
+
+        def invoke(self, _):
+            App.calls += 1
+            if App.calls > 2:
+                raise RuntimeError("429 quota exhausted")
+            return {"answer": "a", "documents": []}
+
+    rows = [{"id": str(i), "question": "q"} for i in range(5)]
+    assert len(run_testset(App(), rows, stop_on_error=True)) == 2
+    App.calls = 0
+    with pytest.raises(RuntimeError):
+        run_testset(App(), rows)
+
+
+def test_history_keeps_latest_drops_stale_and_scores_rolling():
+    from datetime import datetime, timedelta, timezone
+
+    from rag.evaluate import merge_history, rolling_scores
+
+    ts = [
+        {"id": "a1", "category": "answerable", "question": "q", "ground_truth": "g",
+         "expected_behavior": "answer", "must_contain": ["blue"]},
+        {"id": "u1", "category": "unanswerable", "question": "q", "ground_truth": "g",
+         "expected_behavior": "refuse"},
+    ]
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    rag = {"faithfulness": 0.5, "answer_relevancy": 0.5, "context_precision": 0.5}
+    h = merge_history({}, [{"id": "a1", "answer": "red", "ragas": rag}], ts, t0, 14)
+    h = merge_history(h, [{"id": "u1", "answer": "I don't know."}], ts, t0 + timedelta(days=1), 14)
+    better = {**rag, "faithfulness": 1.0}
+    h = merge_history(h, [{"id": "a1", "answer": "It is blue.", "ragas": better}], ts,
+                      t0 + timedelta(days=2), 14)
+    scores, records = rolling_scores(h, ts)
+    assert scores["faithfulness"] == 1.0  # newest result replaced the old one
+    assert scores["answerable_pass_rate"] == 1.0
+    assert scores["unanswerable_pass_rate"] == 1.0
+    assert len(records) == 2
+
+    # Rows for ids no longer in the test set are dropped, then stale rows age out.
+    h = merge_history(h, [], ts[:1], t0 + timedelta(days=15), 14)
+    assert set(h["rows"]) == {"a1"}
+    h = merge_history(h, [], ts, t0 + timedelta(days=40), 14)
+    assert h["rows"] == {}
