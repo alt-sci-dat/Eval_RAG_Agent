@@ -1,10 +1,13 @@
+import dataclasses
 import json
 import logging
 
 from fastapi.testclient import TestClient
 from prometheus_client import REGISTRY
 
-from rag.api import create_app
+from rag.api import create_app as _create_app
+from rag.auth import AuthConfig, mint_dev_token
+from rag.config import get_settings
 from rag.llm import ResilientLLM
 from rag.observability import (
     JsonFormatter,
@@ -14,6 +17,15 @@ from rag.observability import (
     request_id_var,
     request_usage_var,
 )
+
+
+AUTH_CFG = AuthConfig(mode="dev", dev_secret="test-secret-" + "x" * 32)
+AUTH = {"Authorization": f"Bearer {mint_dev_token(AUTH_CFG, 'alice')}"}
+
+
+def create_app(graph):
+    settings = dataclasses.replace(get_settings(), auth=AUTH_CFG, rate_limit_per_minute=0)
+    return _create_app(graph=graph, settings=settings)
 
 
 class _Graph:
@@ -66,7 +78,7 @@ def test_unsafe_request_id_is_replaced():
 def test_metrics_endpoint_counts_requests_by_route_template():
     client = TestClient(create_app(graph=_Graph()))
     before = _sample("http_requests_total", method="POST", route="/query", status="200")
-    client.post("/query", json={"question": "q"})
+    client.post("/query", json={"question": "q"}, headers=AUTH)
     after = _sample("http_requests_total", method="POST", route="/query", status="200")
     assert after == before + 1
     body = client.get("/metrics").text
@@ -152,7 +164,7 @@ def test_access_log_reports_llm_usage(caplog):
 
     client = TestClient(create_app(graph=_SpendingGraph()))
     with caplog.at_level(logging.INFO, logger="rag.access"):
-        client.post("/query", json={"question": "q"})
+        client.post("/query", json={"question": "q"}, headers=AUTH)
     record = next(r for r in caplog.records if r.name == "rag.access")
     assert record.llm_input_tokens == 10
     assert record.llm_output_tokens == 5

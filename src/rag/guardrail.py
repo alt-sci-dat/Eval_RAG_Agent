@@ -25,9 +25,15 @@ def parse_score(text: str) -> float:
     return max(0.0, min(1.0, float(match.group(1))))
 
 
-def grade_groundedness(llm, answer: str, contexts: list[str]) -> float:
+def grade_with_raw(llm, answer: str, contexts: list[str]) -> tuple[float, str]:
+    """Grade and also return the grader's raw reply (for eval diagnostics)."""
     prompt = GRADE_PROMPT.format(context="\n\n".join(contexts), answer=answer)
-    return parse_score(llm.invoke(prompt))
+    raw = llm.invoke(prompt)
+    return parse_score(raw), raw
+
+
+def grade_groundedness(llm, answer: str, contexts: list[str]) -> float:
+    return grade_with_raw(llm, answer, contexts)[0]
 
 
 def apply(groundedness: float, threshold: float) -> tuple[bool, str | None]:

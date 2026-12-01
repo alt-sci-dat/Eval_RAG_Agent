@@ -41,3 +41,11 @@ def test_guardrail_blocks_low_groundedness():
     out = app.invoke({"question": "When do access tokens expire?"})
     assert out["confident"] is False
     assert out["answer"] == NOT_CONFIDENT
+
+
+def test_separate_grader_is_used_for_groundedness():
+    # Generator would score itself 0.1; a separate grader scores 1.0.
+    app = build_graph(_vs(), _LowGradeLLM(), get_settings(), grader=_FakeLLM())
+    out = app.invoke({"question": "When do access tokens expire?"})
+    assert out["confident"] is True
+    assert out["draft_answer"] == out["answer"] == "Some unsupported claim."
