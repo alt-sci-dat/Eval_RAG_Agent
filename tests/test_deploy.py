@@ -97,6 +97,29 @@ def test_index_check_recovers_after_collection_is_recreated(tmp_path):
     check()  # restored under a new id: ready again
 
 
+class _Emb:
+    def embed_query(self, text):
+        return [1.0, 0.0]
+
+    def embed_documents(self, texts):
+        return [[1.0, 0.0] for _ in texts]
+
+
+def test_search_recovers_after_collection_is_recreated(tmp_path):
+    import chromadb
+
+    from rag.vectorstore import load_vectorstore
+
+    client = chromadb.PersistentClient(path=str(tmp_path))
+    client.create_collection("docs").add(ids=["a"], embeddings=[[1.0, 0.0]], documents=["old"])
+    vs = load_vectorstore(_Emb(), None, "docs", client=client)
+    assert [d.page_content for d in vs.similarity_search("q", k=1)] == ["old"]
+    client.delete_collection("docs")
+    client.create_collection("docs").add(ids=["b"], embeddings=[[1.0, 0.0]], documents=["new"])
+    # No readiness probe in between: the search itself heals.
+    assert [d.page_content for d in vs.similarity_search("q", k=1)] == ["new"]
+
+
 # --- LLM_PROVIDER=fake ----------------------------------------------------------
 
 

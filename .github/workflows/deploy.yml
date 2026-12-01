@@ -81,8 +81,9 @@ jobs:
           context: .
           load: true
           tags: eval-rag-agent:latest
+          # Read the cache only: build.yml exports it, and exporting the multi-GB
+          # torch layers twice made this job spend 20+ minutes on the upload.
           cache-from: type=gha
-          cache-to: type=gha,mode=max
       - name: Configure
         run: |
           cat > .env <<EOF

@@ -13,6 +13,28 @@ def get_embeddings(model_name: str):
     )
 
 
+class SelfHealingChroma(Chroma):
+    """Chroma vector store that survives its collection being re-created.
+
+    Re-seeding or restoring a backup with --replace gives the collection a new id;
+    calls with the old id fail. A failed search looks the collection up again by
+    name and retries once, so every replica recovers on its next request.
+    """
+
+    def refresh_collection(self) -> None:
+        self._chroma_collection = self._client.get_collection(name=self._collection_name)
+
+    def similarity_search(self, *args, **kwargs):
+        try:
+            return super().similarity_search(*args, **kwargs)
+        except Exception:  # noqa: BLE001
+            try:
+                self.refresh_collection()
+            except Exception:  # noqa: BLE001
+                pass  # still missing: the retry raises the real error
+            return super().similarity_search(*args, **kwargs)
+
+
 def make_chroma_client(settings):
     """A Chroma client for the configured store.
 
@@ -67,7 +89,7 @@ def load_vectorstore(
     embeddings, persist_dir: str | None, collection_name: str, client=None
 ) -> Chroma:
     if client is not None:
-        return Chroma(
+        return SelfHealingChroma(
             embedding_function=embeddings,
             client=client,
             collection_name=collection_name,
