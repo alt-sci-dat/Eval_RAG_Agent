@@ -76,9 +76,11 @@ def build_graph(vs: Any, llm: Any, settings: Any) -> Any:
         return result
 
     g = StateGraph(AgentState)
-    g.add_node("retrieve", _traced("retrieve", retrieve))
-    g.add_node("generate", _traced("generate", generate))
-    g.add_node("grade", _traced("grade", grade))
+    # mypy does not treat TypedDicts as satisfying langgraph's TypedDictLike
+    # protocols, so add_node's overloads never match under mypy (runtime is fine).
+    g.add_node("retrieve", _traced("retrieve", retrieve))  # type: ignore[call-overload]
+    g.add_node("generate", _traced("generate", generate))  # type: ignore[call-overload]
+    g.add_node("grade", _traced("grade", grade))  # type: ignore[call-overload]
     g.add_edge(START, "retrieve")
     g.add_edge("retrieve", "generate")
     g.add_edge("generate", "grade")
