@@ -51,7 +51,7 @@ jobs:
           fi
       - name: Smoke test
         run: |
-          docker run -d --name api -p 8000:8000 -e API_KEYS=ci-key eval-rag-agent:ci
+          docker run -d --name api -p 8000:8000 -e API_KEYS=ci-key -e GEMINI_API_KEY=dummy-not-called eval-rag-agent:ci
           for i in $(seq 1 60); do
             curl -fsS http://127.0.0.1:8000/health && break
             sleep 2
