@@ -22,7 +22,9 @@ class ResilientLLM:
             return self._secondary.invoke(prompt).content
 
 
-def get_llm(settings) -> ResilientLLM:
+def get_llm(settings, fallback: bool = True) -> ResilientLLM:
+    """Build the generator. ``fallback=False`` disables the Groq fallback, which
+    the eval uses so every answer comes from the model actually under test."""
     from langchain_google_genai import ChatGoogleGenerativeAI
     from langchain_groq import ChatGroq
 
@@ -32,10 +34,31 @@ def get_llm(settings) -> ResilientLLM:
         temperature=0,
     )
     secondary = None
-    if settings.groq_api_key:
+    if fallback and settings.groq_api_key:
         secondary = ChatGroq(
             model=settings.groq_model,
             api_key=settings.groq_api_key,
             temperature=0,
         )
     return ResilientLLM(primary=primary, secondary=secondary)
+
+
+def get_judge_llm(settings):
+    """Build the eval judge chat model from JUDGE_PROVIDER / JUDGE_MODEL."""
+    if settings.judge_provider == "groq":
+        if not settings.groq_api_key:
+            raise ValueError("JUDGE_PROVIDER=groq requires GROQ_API_KEY")
+        from langchain_groq import ChatGroq
+
+        return ChatGroq(
+            model=settings.judge_model, api_key=settings.groq_api_key, temperature=0
+        )
+    if settings.judge_provider == "gemini":
+        if not settings.gemini_api_key:
+            raise ValueError("JUDGE_PROVIDER=gemini requires GEMINI_API_KEY")
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        return ChatGoogleGenerativeAI(
+            model=settings.judge_model, google_api_key=settings.gemini_api_key, temperature=0
+        )
+    raise ValueError(f"Unknown JUDGE_PROVIDER {settings.judge_provider!r}; use 'groq' or 'gemini'")

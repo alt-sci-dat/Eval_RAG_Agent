@@ -3,6 +3,11 @@ name: CI
 on:
   push:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   tests:
@@ -22,27 +27,61 @@ jobs:
     name: Tier 2 - RAGAS eval (gated)
     needs: tests
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'push' }}
+    # Runs on every non-draft PR and on pushes to the default branch, so a
+    # regression is measured before it merges. Branch pushes that also have a
+    # PR are covered by the pull_request event.
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+      github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: eval-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 45
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      # Judge must differ from the generator (Gemini). Override via repo variables.
+      JUDGE_PROVIDER: ${{ vars.JUDGE_PROVIDER || 'groq' }}
+      JUDGE_MODEL: ${{ vars.JUDGE_MODEL || 'llama-3.3-70b-versatile' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
-      - run: uv python install 3.11
-      - run: uv sync --extra dev --extra eval
-      - name: Skip if no API key
+      - name: Check API keys
         id: guard
+        env:
+          IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
-          if [ -z "$GEMINI_API_KEY" ]; then
-            echo "No GEMINI_API_KEY secret set; skipping eval."
+          if [ -n "$GEMINI_API_KEY" ] && [ -n "$GROQ_API_KEY" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$IS_FORK_PR" = "true" ]; then
+            echo "::warning::Fork PRs get no secrets; RAGAS eval skipped. A maintainer must run it before merge."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
-            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::error::GEMINI_API_KEY (generator) and GROQ_API_KEY (judge) repository secrets are both required for the eval gate."
+            exit 1
           fi
+      - uses: astral-sh/setup-uv@v3
+        if: steps.guard.outputs.run == 'true'
+      - if: steps.guard.outputs.run == 'true'
+        run: uv python install 3.11
+      - if: steps.guard.outputs.run == 'true'
+        run: uv sync --extra dev --extra eval
+      - name: Cache embedding models
+        if: steps.guard.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('src/rag/config.py') }}
       - name: Build index
         if: steps.guard.outputs.run == 'true'
         run: uv run python scripts/build_index.py
-      - name: Run RAGAS eval with thresholds
+      - name: Run eval against eval/thresholds.json
         if: steps.guard.outputs.run == 'true'
         run: uv run python scripts/run_eval.py
+      - name: Upload eval report
+        if: always() && steps.guard.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report-${{ github.sha }}
+          path: eval/results/
+          retention-days: 90

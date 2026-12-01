@@ -13,7 +13,9 @@ class Settings:
     gemini_model: str
     groq_model: str
     embedding_model: str
-    gemini_embedding_model: str
+    judge_provider: str
+    judge_model: str
+    judge_embedding_model: str
     chroma_dir: str
     collection_name: str
     groundedness_threshold: float
@@ -31,9 +33,14 @@ def get_settings() -> Settings:
         embedding_model=os.getenv(
             "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
         ),
-        gemini_embedding_model=os.getenv(
-            "GEMINI_EMBEDDING_MODEL", "models/text-embedding-004"
-        ),
+        # Eval judge. Must differ from the model under test (gemini_model): a
+        # model grading its own answers inflates scores. The eval disables the
+        # Groq fallback, so the Llama judge never grades its own output.
+        judge_provider=os.getenv("JUDGE_PROVIDER", "groq").strip().lower(),
+        judge_model=os.getenv("JUDGE_MODEL", "llama-3.3-70b-versatile"),
+        # Local embeddings used only by RAGAS answer_relevancy; a different model
+        # from the retriever's so the judge doesn't share its blind spots.
+        judge_embedding_model=os.getenv("JUDGE_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"),
         chroma_dir=os.getenv("CHROMA_DIR", "./chroma_db"),
         collection_name=os.getenv("COLLECTION_NAME", "docs"),
         groundedness_threshold=float(os.getenv("GROUNDEDNESS_THRESHOLD", "0.7")),

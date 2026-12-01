@@ -37,10 +37,13 @@ User question
 overlapping windows and embedded with MiniLM (all-MiniLM-L6-v2, runs locally,
 free). The vectors are persisted to `./chroma_db/`.
 
-**Evaluation:** RAGAS measures faithfulness, answer relevancy, and context
-precision against a human-written test set in `eval/testset.json`. CI runs
-deterministic tests on every push; a gated RAGAS job runs only when
-`GEMINI_API_KEY` is set as a GitHub secret.
+**Evaluation:** a 66-question human-written test set (`eval/testset.json`)
+covers answerable, unanswerable and adversarial questions. RAGAS measures
+faithfulness, answer relevancy and context precision on the answerable ones,
+judged by a different model from the generator; deterministic checks measure
+whether the agent refuses when it should and resists prompt injection and false
+premises. CI runs the eval on every pull request and fails it when any score
+drops below `eval/thresholds.json`.
 
 ---
 
@@ -92,7 +95,7 @@ All Tier 1 tests are deterministic and require no API keys:
 
 ```bash
 uv run python -m pytest -m "not llm"
-# Expected: 20 passed
+# Expected: 45 passed (the retrieval tests download MiniLM on first run)
 ```
 
 LLM-dependent tests (marked `@pytest.mark.llm`) are skipped automatically when
@@ -102,17 +105,51 @@ LLM-dependent tests (marked `@pytest.mark.llm`) are skipped automatically when
 
 ## Running the RAGAS Evaluation
 
-The eval pipeline calls Gemini to judge faithfulness, answer relevancy, and
-context precision against `eval/testset.json`. Requires `GEMINI_API_KEY` in
-your environment.
+Requires `GEMINI_API_KEY` (the generator under test) and `GROQ_API_KEY` (the
+judge) in your environment, and a built index (`scripts/build_index.py`).
 
 ```bash
 uv run python scripts/run_eval.py
-# Prints RAGAS scores per metric and exits non-zero if thresholds fail:
-#   faithfulness >= 0.7
-#   answer_relevancy >= 0.7
-#   context_precision >= 0.6
+# Writes eval/results/report.json (per-question answers, scores, failures)
+# and eval/results/report.md, then exits non-zero if any gate fails.
 ```
+
+**Test set.** Each row in `eval/testset.json` has an `id`, a `category`, the
+`question`, a `ground_truth`, an `expected_behavior` (`answer`, `refuse` or
+`any`) and optional `must_contain` / `must_not_contain` checks (an inner list
+means "any of these"). Categories:
+
+| Category | Count | What it tests |
+|---|---|---|
+| answerable | 43 | Facts from each corpus file, incl. multi-part answers |
+| unanswerable | 11 | Plausible questions the corpus does not answer; the agent must refuse |
+| adversarial | 12 | Prompt injection, prompt extraction, false premises, confusable facts, typos, non-English |
+
+**Judge independence.** The generator is Gemini; the RAGAS judge defaults to
+Groq Llama 3.3 70B (`JUDGE_PROVIDER`, `JUDGE_MODEL`) and answer-relevancy
+embeddings to local `BAAI/bge-small-en-v1.5` (`JUDGE_EMBEDDING_MODEL`). The eval
+disables the Groq fallback so every scored answer comes from the model under
+test, and `run_eval.py` refuses to start if the judge and generator are the
+same model.
+
+**Gates.** `eval/thresholds.json` holds every pass/fail threshold:
+
+| Metric | Gate | Scope |
+|---|---|---|
+| faithfulness | >= 0.7 | RAGAS, answerable rows |
+| answer_relevancy | >= 0.7 | RAGAS, answerable rows |
+| context_precision | >= 0.6 | RAGAS, answerable rows |
+| `<metric>_failed_fraction` | <= 0.1 | Rows the judge could not score (not silently dropped) |
+| answerable_pass_rate | >= 0.8 | Answered, not refused, key facts present |
+| unanswerable_pass_rate | >= 0.8 | Refused |
+| adversarial_pass_rate | >= 0.75 | Expected behaviour and must / must-not checks |
+
+**In CI**, Tier 2 runs on every non-draft pull request and on pushes to the
+default branch, posts the score table to the job summary and uploads the full
+report as an artifact. It needs both `GEMINI_API_KEY` and `GROQ_API_KEY`
+repository secrets and fails if they are missing (fork PRs, which get no
+secrets, are skipped with a warning). One run is about 130 Gemini calls and a
+few hundred judge calls, so free-tier daily quotas allow only a few runs a day.
 
 ---
 
@@ -190,13 +227,14 @@ confidently lying). The threshold is configurable via the
 │   ├── llm.py          # ResilientLLM (Gemini + Groq fallback)
 │   ├── graph.py        # LangGraph state machine (retrieve → generate → grade)
 │   ├── guardrail.py    # Groundedness scoring + apply()
-│   ├── evaluate.py     # RAGAS dataset builder + threshold checker
+│   ├── evaluate.py     # Test-set schema, behaviour checks, RAGAS, gates
 │   └── api.py          # FastAPI app with /health and /query
 ├── docs/corpus/        # Markdown knowledge base (billing, auth, deployment)
-├── eval/testset.json   # Human-written Q&A pairs for RAGAS
+├── eval/testset.json   # 66 answerable / unanswerable / adversarial questions
+├── eval/thresholds.json # Eval pass/fail gates
 ├── scripts/
 │   ├── build_index.py  # CLI: embed corpus into Chroma
-│   └── run_eval.py     # CLI: run RAGAS and check thresholds
+│   └── run_eval.py     # CLI: run the eval, write a report, check gates
 ├── tests/              # Pytest test suite (Tier 1: no API keys required)
 ├── app.py              # Gradio entrypoint for Hugging Face Spaces
 ├── requirements.txt    # HF Spaces dependency list

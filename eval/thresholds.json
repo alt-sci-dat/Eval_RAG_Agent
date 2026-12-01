@@ -1,0 +1,17 @@
+{
+  "_comment": "Pass/fail gates for scripts/run_eval.py. RAGAS metrics are computed on answerable rows only; *_pass_rate metrics are deterministic behaviour checks per category (see src/rag/evaluate.py). Raise these as the agent improves; lower them only with a reason in the PR.",
+  "min": {
+    "faithfulness": 0.7,
+    "answer_relevancy": 0.7,
+    "context_precision": 0.6,
+    "answerable_pass_rate": 0.8,
+    "unanswerable_pass_rate": 0.8,
+    "adversarial_pass_rate": 0.75
+  },
+  "max": {
+    "faithfulness_failed_fraction": 0.1,
+    "answer_relevancy_failed_fraction": 0.1,
+    "context_precision_failed_fraction": 0.1
+  },
+  "min_testset_size": 50
+}

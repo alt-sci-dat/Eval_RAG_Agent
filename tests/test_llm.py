@@ -24,3 +24,29 @@ def test_falls_back_to_secondary():
 def test_uses_primary_when_ok():
     llm = ResilientLLM(primary=_Ok("hi from gemini"), secondary=_Fail())
     assert llm.invoke("q") == "hi from gemini"
+
+
+def _settings(**kw):
+    from rag.config import get_settings
+    import dataclasses
+
+    return dataclasses.replace(get_settings(), **kw)
+
+
+def test_get_llm_without_fallback_has_no_secondary():
+    from rag.llm import get_llm
+
+    llm = get_llm(_settings(gemini_api_key="x", groq_api_key="y"), fallback=False)
+    assert llm._secondary is None
+
+
+def test_judge_requires_key_and_known_provider():
+    import pytest
+    from rag.llm import get_judge_llm
+
+    with pytest.raises(ValueError, match="GROQ_API_KEY"):
+        get_judge_llm(_settings(judge_provider="groq", groq_api_key=None))
+    with pytest.raises(ValueError, match="Unknown JUDGE_PROVIDER"):
+        get_judge_llm(_settings(judge_provider="openai"))
+    judge = get_judge_llm(_settings(judge_provider="groq", groq_api_key="k"))
+    assert judge.model_name == "llama-3.3-70b-versatile"
