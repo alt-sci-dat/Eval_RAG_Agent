@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
+from typing import Any
+
 from fastapi import FastAPI
 from pydantic import BaseModel
+
+from rag.observability import install_observability
 
 
 class QueryRequest(BaseModel):
@@ -17,7 +21,7 @@ class QueryResponse(BaseModel):
     sources: list[str]
 
 
-def _build_default_graph():
+def _build_default_graph() -> Any:
     from rag.config import get_settings
     from rag.graph import build_graph
     from rag.llm import get_llm
@@ -29,7 +33,7 @@ def _build_default_graph():
     return build_graph(vs, get_llm(s), s)
 
 
-def create_app(graph=None) -> FastAPI:
+def create_app(graph: Any = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # Build the real graph lazily on startup, unless one was injected (tests).
@@ -38,6 +42,8 @@ def create_app(graph=None) -> FastAPI:
         yield
 
     app = FastAPI(title="Evaluated RAG Agent", lifespan=lifespan)
+
+    install_observability(app)
 
     if graph is not None:
         app.state.graph = graph

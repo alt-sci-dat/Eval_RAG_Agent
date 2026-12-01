@@ -35,7 +35,7 @@ def run_ragas(dataset: dict, llm, embeddings) -> dict[str, float]:
         llm=llm,
         embeddings=embeddings,
     )
-    df = result.to_pandas()
+    df = result.to_pandas()  # type: ignore[union-attr]  # evaluate() returns a result here
     return {
         "faithfulness": float(df["faithfulness"].mean()),
         "answer_relevancy": float(df["answer_relevancy"].mean()),
