@@ -3,7 +3,8 @@
     locust -f loadtest/locustfile.py --host http://localhost:8080 \
         --headless -u 40 -r 4 -t 3m --csv results/query
 
-Set LOADTEST_API_KEY to a key from API_KEYS. Run the target with LLM_PROVIDER=fake
+Set LOADTEST_TOKEN to a bearer token for the target (with AUTH_MODE=dev:
+`python -m rag.auth mint --sub loadtest --ttl 7200`). Run the target with LLM_PROVIDER=fake
 (and FAKE_LLM_LATENCY_S set to your provider's typical latency) to measure the
 service itself without spending LLM quota; see docs/LOAD_TEST.md.
 """
@@ -13,7 +14,7 @@ import random
 
 from locust import HttpUser, between, task
 
-API_KEY = os.getenv("LOADTEST_API_KEY", "loadtest-key")
+TOKEN = os.getenv("LOADTEST_TOKEN", "")
 
 QUESTIONS = [
     "How long do access tokens last?",
@@ -34,7 +35,7 @@ class QueryUser(HttpUser):
     wait_time = between(1, 3)
 
     def on_start(self):
-        self.client.headers.update({"X-API-Key": API_KEY})
+        self.client.headers.update({"Authorization": f"Bearer {TOKEN}"})
 
     @task(10)
     def query(self):

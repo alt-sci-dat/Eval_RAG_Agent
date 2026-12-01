@@ -29,7 +29,7 @@ provisions paid cloud resources.
 |---|---|
 | Shared vector storage | `CHROMA_HOST` points every replica at one Chroma server on a persistent volume. Without it, each process uses the embedded index baked into the image. |
 | Seeding the index | `scripts/build_index.py` (compose service `seed-index`, Kubernetes Job `seed-index`). Content-derived ids + upsert + stale-chunk removal, so re-running it on a live server never leaves an empty or duplicated index. |
-| Rate limits across replicas | `REDIS_URL`: one token bucket per API key in Valkey, updated atomically by a Lua script using the server clock. If Valkey is down the API falls back to per-replica limits and `/ready` reports `"redis": "degraded"` (the replica stays in rotation). |
+| Rate limits across replicas | `REDIS_URL`: one token bucket per signed-in user in Valkey, updated atomically by a Lua script using the server clock. If Valkey is down the API falls back to per-replica limits and `/ready` reports `"redis": "degraded"` (the replica stays in rotation). |
 | Health | `/health`: process is up (liveness, no dependencies). `/ready`: graph loaded and the Chroma collection is reachable and non-empty, otherwise `503` with the failing check named. |
 | Zero-downtime deploys | Rolling update with `maxUnavailable: 0`, readiness gating, `preStop` pause and a 30 s graceful uvicorn shutdown. |
 | Backups | `scripts/chroma_backup.py export / verify / restore`: a portable dump (ids, documents, metadata, embeddings) that restores without re-embedding and across Chroma versions. |
@@ -53,10 +53,10 @@ provisions paid cloud resources.
 Good for a single VM or a spare machine (any free-tier VM with 4 GB RAM or more works).
 
 ```bash
-cp .env.example .env     # set API_KEYS, GEMINI_API_KEY (and GROQ_API_KEY for fallback)
+cp .env.example .env     # set OIDC_ISSUER, OIDC_AUDIENCE, GEMINI_API_KEY (and GROQ_API_KEY for fallback)
 docker compose -f docker-compose.prod.yml up -d --build --wait
 curl -fsS localhost:8080/ready
-curl -fsS -X POST localhost:8080/query -H "X-API-Key: <key>" \
+curl -fsS -X POST localhost:8080/query -H "Authorization: Bearer <access token from your identity provider>" \
   -H "Content-Type: application/json" -d '{"question":"How long do access tokens last?"}'
 ```
 

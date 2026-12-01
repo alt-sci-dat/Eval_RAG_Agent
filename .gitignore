@@ -12,3 +12,5 @@ models/
 deploy/k8s/base/secrets.env
 backups/
 results/
+eval/results/
+eval/history/

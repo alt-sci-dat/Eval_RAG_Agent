@@ -6,20 +6,14 @@ import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Security, status
+from fastapi import Depends, FastAPI, HTTPException, Security, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from fastapi.security import APIKeyHeader
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from rag.security import (
-    API_KEY_HEADER,
-    APIKeyAuth,
-    BodySizeLimitMiddleware,
-    build_rate_limiter,
-    caller_id,
-    retry_after_header,
-)
+from rag.auth import ROLE_ADMIN, ROLE_USER, AuthConfigError, Authenticator, AuthError, Principal
+from rag.security import BodySizeLimitMiddleware, build_rate_limiter, retry_after_header
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +33,14 @@ class QueryResponse(BaseModel):
     sources: list[str]
 
 
+class MeResponse(BaseModel):
+    id: str
+    subject: str
+    issuer: str
+    name: str
+    roles: list[str]
+
+
 class ConfigError(RuntimeError):
     """Raised at startup when the API would otherwise run in an unsafe configuration."""
 
@@ -52,7 +54,7 @@ _CHROMA_STARTUP_WAIT_S = 120.0
 def _build_default_graph(settings):
     """Returns (graph, vectorstore). The vector store is kept for readiness checks."""
     from rag.graph import build_graph
-    from rag.llm import get_llm
+    from rag.llm import get_grader_llm, get_llm
     from rag.vectorstore import get_embeddings, load_vectorstore, make_chroma_client
 
     emb = get_embeddings(settings.embedding_model)
@@ -71,7 +73,7 @@ def _build_default_graph(settings):
                 raise
             logger.warning("Chroma at %s not reachable yet (%s); retrying", settings.chroma_host, exc)
             time.sleep(3)
-    return build_graph(vs, get_llm(settings), settings), vs
+    return build_graph(vs, get_llm(settings), settings, grader=get_grader_llm(settings)), vs
 
 
 def _index_check(vs, collection_name: str) -> Callable[[], None]:
@@ -105,7 +107,12 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
 
         settings = get_settings()
 
-    auth = APIKeyAuth(settings.api_keys)
+    auth_config_error = ""
+    try:
+        authenticator: Authenticator | None = Authenticator(settings.auth)
+    except AuthConfigError as e:
+        authenticator = None
+        auth_config_error = str(e)
     limiter = build_rate_limiter(settings.rate_limit_per_minute, settings.redis_url)
     checks: dict[str, Callable[[], None]] = dict(ready_checks or {})
     # Checks whose failure degrades the service without breaking it: they are reported
@@ -124,13 +131,12 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        if not auth.enabled:
-            if not settings.allow_anonymous:
-                raise ConfigError(
-                    "No API keys configured. Set API_KEYS (comma-separated), or set "
-                    "ALLOW_ANONYMOUS=true for local development only."
-                )
-            logger.warning("ALLOW_ANONYMOUS=true: /query is open to unauthenticated callers")
+        if authenticator is None:
+            raise ConfigError(f"Unsafe auth configuration: {auth_config_error}")
+        if authenticator.mode == "none":
+            logger.warning("AUTH_MODE=none: the API is open to unauthenticated callers")
+        elif authenticator.mode == "dev":
+            logger.warning("AUTH_MODE=dev: tokens are signed with a shared dev secret")
         # Build the real graph on startup, unless one was injected (tests).
         if getattr(app.state, "graph", None) is None:
             app.state.graph, vs = await run_in_threadpool(_build_default_graph, settings)
@@ -144,30 +150,36 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
     if graph is not None:
         app.state.graph = graph
 
-    api_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False)
+    bearer = HTTPBearer(auto_error=False)
 
-    async def authorize(request: Request, api_key: str | None = Security(api_key_header)) -> str:
-        """Authenticates the caller and charges one request to their rate-limit bucket."""
-        if auth.enabled:
-            if not auth.check(api_key):
+    async def current_principal(
+        creds: HTTPAuthorizationCredentials | None = Security(bearer),
+    ) -> Principal:
+        """Authenticates the caller from their bearer token."""
+        if authenticator is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Auth is not configured")
+        token = creds.credentials if creds else None
+        try:
+            # JWKS fetches are blocking network calls; keep them off the event loop.
+            return await run_in_threadpool(authenticator.authenticate, token)
+        except AuthError as e:
+            raise HTTPException(e.status, e.detail, headers=e.headers) from None
+
+    def require_role(role: str):
+        async def dependency(principal: Principal = Depends(current_principal)) -> Principal:
+            if not principal.has_role(role):
+                err = AuthError(403, f"Requires the {role} role")
+                raise HTTPException(err.status, err.detail, headers=err.headers)
+            wait = limiter.acquire(principal.id)
+            if wait > 0:
                 raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Missing or invalid API key",
-                    headers={"WWW-Authenticate": API_KEY_HEADER},
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Rate limit exceeded",
+                    headers={"Retry-After": retry_after_header(wait)},
                 )
-        elif not settings.allow_anonymous:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "API keys not configured")
-        ident = caller_id(
-            api_key if auth.enabled else None, request.client.host if request.client else None
-        )
-        wait = limiter.acquire(ident)
-        if wait > 0:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Rate limit exceeded",
-                headers={"Retry-After": retry_after_header(wait)},
-            )
-        return ident
+            return principal
+
+        return dependency
 
     @app.get("/health")
     async def health() -> dict:
@@ -200,7 +212,9 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
         )
 
     @app.post("/query", response_model=QueryResponse)
-    async def query(req: QueryRequest, _caller: str = Depends(authorize)) -> QueryResponse:
+    async def query(
+        req: QueryRequest, _user: Principal = Depends(require_role(ROLE_USER))
+    ) -> QueryResponse:
         question = req.question.strip()
         if not question:
             raise HTTPException(422, "question must not be blank")
@@ -230,6 +244,32 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
             groundedness=out.get("groundedness", 0.0),
             sources=[s for s in sources if s],
         )
+
+    @app.get("/me", response_model=MeResponse)
+    async def me(principal: Principal = Depends(require_role(ROLE_USER))) -> MeResponse:
+        """Who the API thinks the caller is, and their roles."""
+        return MeResponse(
+            id=principal.id,
+            subject=principal.subject,
+            issuer=principal.issuer,
+            name=principal.name,
+            roles=sorted(principal.roles),
+        )
+
+    @app.post("/admin/reload-index")
+    async def reload_index(admin: Principal = Depends(require_role(ROLE_ADMIN))) -> dict:
+        """Reopen the vector store and rebuild the graph, e.g. after scripts/build_index.py.
+
+        The new graph is built first and swapped in atomically, so in-flight and
+        concurrent queries keep working while it loads. It reloads only the replica
+        that receives the request; with a shared Chroma server (CHROMA_HOST) every
+        replica already reads the live index, so this is rarely needed there.
+        """
+        logger.info("Index reload requested by %s", admin.id)
+        graph, vs = await run_in_threadpool(_build_default_graph, settings)
+        app.state.graph = graph
+        checks["vector_index"] = _index_check(vs, settings.collection_name)
+        return {"status": "reloaded"}
 
     return app
 

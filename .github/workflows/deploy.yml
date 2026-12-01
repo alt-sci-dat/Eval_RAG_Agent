@@ -87,13 +87,19 @@ jobs:
       - name: Configure
         run: |
           cat > .env <<EOF
-          API_KEYS=loadtest-key
+          AUTH_MODE=dev
+          DEV_JWT_SECRET=ci-only-secret-0123456789abcdef0123
           GEMINI_API_KEY=unused-with-fake-llm
           LLM_PROVIDER=fake
           FAKE_LLM_LATENCY_S=${FAKE_LLM_LATENCY_S}
           RATE_LIMIT_PER_MINUTE=1000000
           EOF
           mkdir -p results backups && chmod 777 results backups
+          # One dev-mode bearer token for every step (same user = same rate-limit bucket).
+          token=$(docker run --rm -e AUTH_MODE=dev -e DEV_JWT_SECRET=ci-only-secret-0123456789abcdef0123 \
+            eval-rag-agent:latest python -m rag.auth mint --sub loadtest --ttl 7200)
+          echo "::add-mask::$token"
+          echo "TOKEN=$token" >> "$GITHUB_ENV"
       - name: Start stack (2 API replicas)
         run: docker compose -f docker-compose.prod.yml up -d --wait --wait-timeout 300
       - name: Smoke test through the load balancer
@@ -102,19 +108,19 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/query \
             -H 'Content-Type: application/json' -d '{"question":"hi"}')
           test "$code" = 401
-          curl -fsS -X POST localhost:8080/query -H 'X-API-Key: loadtest-key' \
+          curl -fsS -X POST localhost:8080/query -H "Authorization: Bearer $TOKEN" \
             -H 'Content-Type: application/json' -d '{"question":"How long do access tokens last?"}' \
             | tee /dev/stderr | grep -q '"sources":\["auth.md"'
       - name: Shared rate limit across replicas
         run: |
-          # Same key, 5/min budget shared by both replicas: the 6th request is limited.
+          # Same user, 5/min budget shared by both replicas: the 6th request is limited.
           docker compose -f docker-compose.prod.yml exec -T valkey valkey-cli FLUSHALL
           sed -i 's/^RATE_LIMIT_PER_MINUTE=.*/RATE_LIMIT_PER_MINUTE=5/' .env
           docker compose -f docker-compose.prod.yml up -d --wait --no-deps api
           codes=""
           for i in 1 2 3 4 5 6 7 8; do
             codes="$codes $(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/query \
-              -H 'X-API-Key: loadtest-key' -H 'Content-Type: application/json' -d '{"question":"q"}')"
+              -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"question":"q"}')"
           done
           echo "status codes:$codes"
           test "$(echo $codes | tr ' ' '\n' | grep -c 200)" = 5
@@ -125,7 +131,7 @@ jobs:
           victim=$(docker compose -f docker-compose.prod.yml ps -q api | head -1)
           docker stop "$victim"
           for i in $(seq 1 10); do
-            curl -fsS -X POST localhost:8080/query -H 'X-API-Key: loadtest-key' \
+            curl -fsS -X POST localhost:8080/query -H "Authorization: Bearer $TOKEN" \
               -H 'Content-Type: application/json' -d '{"question":"How do I rotate an API key?"}' >/dev/null
           done
           docker start "$victim"
@@ -146,7 +152,7 @@ jobs:
             curl -fsS localhost:8080/ready | grep -q '"status":"ready"' && break; sleep 2
           done
           curl -fsS localhost:8080/ready | grep -q '"status":"ready"'
-          curl -fsS -X POST localhost:8080/query -H 'X-API-Key: loadtest-key' \
+          curl -fsS -X POST localhost:8080/query -H "Authorization: Bearer $TOKEN" \
             -H 'Content-Type: application/json' -d '{"question":"How long do access tokens last?"}' \
             | grep -q '"sources":\["auth.md"'
           echo "restored from $file" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -160,7 +166,7 @@ jobs:
             ( while true; do docker stats --no-stream --format '{{.Name}} cpu={{.CPUPerc}} mem={{.MemUsage}}'; sleep 15; done ) \
               > "results/replicas-$1-docker-stats.txt" 2>&1 &
             stats_pid=$!
-            docker run --rm --network "$net" -e LOADTEST_API_KEY=loadtest-key \
+            docker run --rm --network "$net" -e LOADTEST_TOKEN="$TOKEN" \
               -v "$PWD/loadtest:/mnt/locust:ro" -v "$PWD/results:/results" \
               locustio/locust:2.37.0 -f /mnt/locust/locustfile.py --host http://proxy:8080 \
               --headless -u "$USERS" -r 10 -t "$DURATION" --only-summary \
@@ -219,7 +225,7 @@ jobs:
         run: kind load docker-image eval-rag-agent:ci --name ci
       - name: Apply manifests
         run: |
-          printf 'API_KEYS=ci-key\nGEMINI_API_KEY=unused-with-fake-llm\nGROQ_API_KEY=\n' > deploy/k8s/base/secrets.env
+          printf 'GEMINI_API_KEY=unused-with-fake-llm\nGROQ_API_KEY=\nDEV_JWT_SECRET=ci-only-secret-0123456789abcdef0123\n' > deploy/k8s/base/secrets.env
           kubectl apply -k deploy/k8s/overlays/ci
       - name: Wait for Chroma, index seeding and the API rollout
         run: |
@@ -233,7 +239,8 @@ jobs:
           kubectl -n eval-rag-agent port-forward svc/api 8080:80 >/tmp/pf.log 2>&1 &
           sleep 5
           curl -fsS localhost:8080/ready | tee /dev/stderr | grep -q '"status":"ready"'
-          curl -fsS -X POST localhost:8080/query -H 'X-API-Key: ci-key' \
+          token=$(kubectl -n eval-rag-agent exec deploy/api -- python -m rag.auth mint --sub ci-user)
+          curl -fsS -X POST localhost:8080/query -H "Authorization: Bearer $token" \
             -H 'Content-Type: application/json' -d '{"question":"How long do access tokens last?"}' \
             | tee /dev/stderr | grep -q '"sources":\["auth.md"'
       - name: Readiness follows Chroma (pods leave and rejoin rotation)

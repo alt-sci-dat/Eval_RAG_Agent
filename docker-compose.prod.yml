@@ -2,7 +2,7 @@
 # server (the vector index) and one Valkey (rate limits). Everything here is free
 # and open source. See docs/DEPLOYMENT.md.
 #
-#   cp .env.example .env            # set API_KEYS, GEMINI_API_KEY (+ GROQ_API_KEY)
+#   cp .env.example .env            # set OIDC_ISSUER, OIDC_AUDIENCE, GEMINI_API_KEY (+ GROQ_API_KEY)
 #   docker compose -f docker-compose.prod.yml up -d --build --wait
 #   curl -fsS localhost:8080/ready
 #

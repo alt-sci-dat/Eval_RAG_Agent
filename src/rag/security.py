@@ -1,4 +1,6 @@
-"""Request-level protections for the HTTP API: API-key auth, rate limiting, body limits.
+"""Request-level protections for the HTTP API: rate limiting and body limits.
+
+Authentication and roles live in ``rag.auth``.
 
 `RateLimiter` keeps its state in memory, so its limits apply per worker process.
 `RedisRateLimiter` keeps the same token buckets in Redis/Valkey, so every replica
@@ -7,51 +9,17 @@ draws from one budget per caller; `build_rate_limiter` picks it when REDIS_URL i
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import logging
 import math
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from starlette.exceptions import HTTPException
 
-API_KEY_HEADER = "X-API-Key"
-
 logger = logging.getLogger(__name__)
-
-
-class APIKeyAuth:
-    """Validates a presented key against a fixed set using constant-time comparison."""
-
-    def __init__(self, keys: Iterable[str]):
-        # Store digests so comparisons are constant-time and length-independent.
-        self._digests = [hashlib.sha256(k.encode()).digest() for k in keys if k]
-
-    @property
-    def enabled(self) -> bool:
-        return bool(self._digests)
-
-    def check(self, presented: str | None) -> bool:
-        if not presented:
-            return False
-        digest = hashlib.sha256(presented.encode()).digest()
-        ok = False
-        for expected in self._digests:
-            # No early exit: every configured key is compared.
-            ok |= hmac.compare_digest(digest, expected)
-        return ok
-
-
-def caller_id(api_key: str | None, client_host: str | None) -> str:
-    """Stable rate-limit identity: a hash of the API key, else the client address."""
-    if api_key:
-        return "key:" + hashlib.sha256(api_key.encode()).hexdigest()[:16]
-    return "ip:" + (client_host or "unknown")
-
 
 @dataclass
 class _Bucket:

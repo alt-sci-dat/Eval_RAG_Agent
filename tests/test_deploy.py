@@ -15,13 +15,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rag.api import create_app
+from rag.auth import AuthConfig, mint_dev_token
 from rag.config import get_settings
 from rag.llm import FakeLLM, get_llm
 from rag.security import RateLimiter, RedisRateLimiter, build_rate_limiter
 from rag.vectorstore import make_chroma_client
 
 ROOT = Path(__file__).resolve().parent.parent
-KEY = "test-key-123"
+AUTH_CFG = AuthConfig(mode="dev", dev_secret="test-secret-" + "x" * 32)
+AUTH = {"Authorization": f"Bearer {mint_dev_token(AUTH_CFG, 'alice')}"}
 
 
 def _load_script(name: str):
@@ -40,7 +42,7 @@ class _Graph:
 
 
 def _settings(**overrides):
-    base = dataclasses.replace(get_settings(), api_keys=(KEY,), rate_limit_per_minute=0)
+    base = dataclasses.replace(get_settings(), auth=AUTH_CFG, rate_limit_per_minute=0)
     return dataclasses.replace(base, **overrides)
 
 
@@ -133,6 +135,13 @@ def test_get_llm_fake_provider():
     assert isinstance(get_llm(_settings(llm_provider="fake")), FakeLLM)
 
 
+@pytest.mark.parametrize("provider", ["gemini", "ollama", "fake"])
+def test_every_llm_provider_is_accepted(monkeypatch, provider):
+    # The eval gate runs on ollama and the load test on fake: both must coexist.
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    assert get_settings().llm_provider == provider
+
+
 def test_llm_provider_is_validated(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     with pytest.raises(ValueError, match="LLM_PROVIDER"):
@@ -174,7 +183,7 @@ def test_ready_reports_redis_outage_as_degraded_but_stays_ready(monkeypatch):
         assert r.status_code == 200
         assert r.json() == {"status": "ready", "checks": {"redis": "degraded"}}
         # Requests still work, limited per replica.
-        assert c.post("/query", json={"question": "hi"}, headers={"X-API-Key": KEY}).status_code == 200
+        assert c.post("/query", json={"question": "hi"}, headers=AUTH).status_code == 200
 
 
 @pytest.mark.skipif(not os.getenv("TEST_REDIS_URL"), reason="needs TEST_REDIS_URL (real Redis/Valkey)")
