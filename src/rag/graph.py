@@ -28,7 +28,10 @@ class AgentState(TypedDict, total=False):
     grade_raw: str  # grader's raw reply
 
 
-def build_graph(vs, llm, settings):
+def build_graph(vs, llm, settings, grader=None):
+    """``grader`` grades groundedness; defaults to ``llm`` (self-grading)."""
+    grader = grader or llm
+
     def retrieve(state: AgentState) -> AgentState:
         docs = vs.similarity_search(state["question"], k=settings.top_k)
         return {"documents": docs}
@@ -40,7 +43,7 @@ def build_graph(vs, llm, settings):
 
     def grade(state: AgentState) -> AgentState:
         contexts = [d.page_content for d in state["documents"]]
-        score, raw = grade_with_raw(llm, state["answer"], contexts)
+        score, raw = grade_with_raw(grader, state["answer"], contexts)
         confident, override = apply(score, settings.groundedness_threshold)
         result: AgentState = {
             "groundedness": score,

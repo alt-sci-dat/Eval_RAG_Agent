@@ -16,6 +16,8 @@ class Settings:
     gemini_model: str
     groq_model: str
     embedding_model: str
+    guardrail_provider: str
+    guardrail_model: str
     judge_provider: str
     judge_model: str
     judge_embedding_model: str
@@ -41,6 +43,12 @@ def get_settings() -> Settings:
         embedding_model=os.getenv(
             "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
         ),
+        # Groundedness guardrail grader. Empty model = the generator grades its
+        # own answers (the original behaviour). Small local generators are poor
+        # graders: Llama 3.2 3B scored correct answers 0 and the guardrail
+        # replaced them, so CI uses a separate grader.
+        guardrail_provider=os.getenv("GUARDRAIL_PROVIDER", "").strip().lower(),
+        guardrail_model=os.getenv("GUARDRAIL_MODEL", ""),
         # Eval judge ("groq", "gemini" or "ollama"). Must differ from the model
         # under test: a model grading its own answers inflates scores. The eval
         # disables the Groq fallback, so the Llama judge never grades its own output.

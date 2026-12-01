@@ -158,8 +158,12 @@ both models (cached between runs) and runs the eval on CPU. PRs and pushes to
 the default branch run a fixed stratified quarter of the set (17 questions);
 a nightly schedule and manual runs (Actions → CI → Run workflow) cover all 66.
 The score table goes to the job summary and the full report is uploaded as an
-artifact. Swap models with the `EVAL_GENERATOR_MODEL` / `EVAL_JUDGE_MODEL`
-repository variables. Note that CI scores measure the 3B CI generator, not the
+artifact. Swap models with the `EVAL_GENERATOR_MODEL`, `EVAL_GUARDRAIL_MODEL` and
+`EVAL_JUDGE_MODEL` repository variables. In CI the groundedness guardrail uses
+Qwen 2.5 3B (`GUARDRAIL_MODEL`) instead of letting the 3B generator grade itself:
+Llama 3.2 3B scored its own correct answers 0, so the guardrail refused every
+question. Qwen is also the RAGAS judge there; set `EVAL_GUARDRAIL_MODEL` to a
+third model if you want the two fully separate. Note that CI scores measure the 3B CI generator, not the
 Gemini model deployed to Spaces, so they track regressions in retrieval,
 prompts and guardrail rather than production answer quality.
 

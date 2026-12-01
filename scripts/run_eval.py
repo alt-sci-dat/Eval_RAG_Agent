@@ -32,7 +32,7 @@ from rag.evaluate import (
     to_ragas_dataset,
 )
 from rag.graph import build_graph
-from rag.llm import generator_model, get_judge_llm, get_llm
+from rag.llm import generator_model, get_grader_llm, get_judge_llm, get_llm
 from rag.vectorstore import get_embeddings, load_vectorstore
 
 
@@ -40,7 +40,8 @@ def _markdown(report: dict) -> str:
     lines = [
         f"## RAG eval: {'PASSED' if report['passed'] else 'FAILED'}",
         "",
-        f"Generator `{report['generator_model']}` · judge `{report['judge_model']}` "
+        f"Generator `{report['generator_model']}` · guardrail `{report['guardrail_model']}` "
+        f"· judge `{report['judge_model']}` "
         f"· {report['questions_run']} of {report['testset_size']} questions",
         "",
         "| Metric | Score | Gate |",
@@ -105,7 +106,7 @@ def main() -> None:
     # Generator: primary model only, so every scored answer comes from the
     # model under test and never from the judge's model family.
     vs = load_vectorstore(get_embeddings(s.embedding_model), s.chroma_dir, s.collection_name)
-    app = build_graph(vs, get_llm(s, fallback=False), s)
+    app = build_graph(vs, get_llm(s, fallback=False), s, grader=get_grader_llm(s))
     records = run_testset(app, selected)
 
     from langchain_huggingface import HuggingFaceEmbeddings
@@ -131,6 +132,7 @@ def main() -> None:
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "commit": os.getenv("GITHUB_SHA"),
         "generator_model": f"{s.llm_provider}:{gen_model}",
+        "guardrail_model": s.guardrail_model or "(generator)",
         "judge_model": f"{s.judge_provider}:{s.judge_model}",
         "judge_embedding_model": s.judge_embedding_model,
         "testset_size": len(testset),

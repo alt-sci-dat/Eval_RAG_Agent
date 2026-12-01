@@ -50,6 +50,9 @@ jobs:
       # Generator and judge are different model families (Meta vs Alibaba).
       LLM_PROVIDER: ollama
       OLLAMA_MODEL: ${{ vars.EVAL_GENERATOR_MODEL || 'llama3.2:3b' }}
+      # Llama 3.2 3B grades its own correct answers 0, so the guardrail uses a
+      # separate grader in CI (production keeps Gemini self-grading).
+      GUARDRAIL_MODEL: ${{ vars.EVAL_GUARDRAIL_MODEL || 'qwen2.5:3b' }}
       JUDGE_PROVIDER: ollama
       JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL || 'qwen2.5:3b' }}
       # PRs and merges run a fixed stratified quarter (~17 questions); nightly
@@ -93,6 +96,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:11434/api/version && break; sleep 2; done
           ollama pull "$OLLAMA_MODEL"
           ollama pull "$JUDGE_MODEL"
+          [ "$GUARDRAIL_MODEL" = "$JUDGE_MODEL" ] || ollama pull "$GUARDRAIL_MODEL"
       - name: Build index
         run: uv run python scripts/build_index.py
       - name: Run eval against eval/thresholds.json

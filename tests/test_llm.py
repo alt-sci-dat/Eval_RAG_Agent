@@ -61,3 +61,11 @@ def test_ollama_generator_and_judge_need_no_keys():
     assert get_llm(s)._secondary is None
     judge = get_judge_llm(s)
     assert judge.model == "qwen2.5:3b" and judge.num_ctx == 8192
+
+
+def test_grader_defaults_to_none_and_builds_when_set():
+    from rag.llm import get_grader_llm
+
+    assert get_grader_llm(_settings(guardrail_model="")) is None
+    g = get_grader_llm(_settings(llm_provider="ollama", guardrail_model="qwen2.5:3b"))
+    assert g._primary.model == "qwen2.5:3b"

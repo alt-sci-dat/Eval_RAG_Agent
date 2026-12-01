@@ -47,6 +47,23 @@ def get_llm(settings, fallback: bool = True) -> ResilientLLM:
     return ResilientLLM(primary=primary, secondary=secondary)
 
 
+def get_grader_llm(settings) -> ResilientLLM | None:
+    """Separate guardrail grader, or None to let the generator grade itself."""
+    if not settings.guardrail_model:
+        return None
+    provider = settings.guardrail_provider or settings.llm_provider
+    if provider == "ollama":
+        return ResilientLLM(primary=_ollama(settings, settings.guardrail_model))
+    if provider == "gemini":
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        return ResilientLLM(primary=ChatGoogleGenerativeAI(
+            model=settings.guardrail_model, google_api_key=settings.gemini_api_key,
+            temperature=0,
+        ))
+    raise ValueError(f"Unknown GUARDRAIL_PROVIDER {provider!r}; use 'gemini' or 'ollama'")
+
+
 def generator_model(settings) -> str:
     """Name of the model that generates answers (fallback excluded)."""
     return settings.ollama_model if settings.llm_provider == "ollama" else settings.gemini_model
