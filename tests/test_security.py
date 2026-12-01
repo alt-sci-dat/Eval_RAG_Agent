@@ -1,7 +1,7 @@
 import pytest
 
 from rag.config import get_settings
-from rag.security import APIKeyAuth, RateLimiter, caller_id, retry_after_header
+from rag.security import RateLimiter, retry_after_header
 
 
 class _Clock:
@@ -10,16 +10,6 @@ class _Clock:
 
     def __call__(self):
         return self.t
-
-
-def test_api_key_auth():
-    auth = APIKeyAuth(["k1", "k2", ""])
-    assert auth.enabled
-    assert auth.check("k1") and auth.check("k2")
-    assert not auth.check("k3")
-    assert not auth.check("")
-    assert not auth.check(None)
-    assert not APIKeyAuth([]).enabled
 
 
 def test_rate_limiter_bursts_then_refills():
@@ -48,30 +38,33 @@ def test_rate_limiter_bounds_memory():
     assert len(rl._buckets) <= 10
 
 
-def test_caller_id_hides_key():
-    ident = caller_id("secret-key", "1.2.3.4")
-    assert ident.startswith("key:") and "secret" not in ident
-    assert caller_id(None, "1.2.3.4") == "ip:1.2.3.4"
-
-
 def test_retry_after_header_rounds_up():
     assert retry_after_header(0.2) == "1"
     assert retry_after_header(2.1) == "3"
 
 
 def test_hardening_settings(monkeypatch):
-    monkeypatch.setenv("API_KEYS", " a, b ,,")
-    monkeypatch.setenv("ALLOW_ANONYMOUS", "yes")
     monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "0")
+    monkeypatch.setenv("AUTH_MODE", " OIDC ")
+    monkeypatch.setenv("OIDC_ISSUER", "https://idp.example.com/")
+    monkeypatch.setenv("OIDC_AUDIENCE", "api://rag")
+    monkeypatch.setenv("OIDC_ROLES_CLAIM", "realm_access.roles")
+    monkeypatch.setenv("AUTH_ADMIN_ROLES", "rag-admin, ops")
+    monkeypatch.setenv("AUTH_USER_ROLES", "rag-user")
     s = get_settings()
-    assert s.api_keys == ("a", "b")
-    assert s.allow_anonymous is True
     assert s.rate_limit_per_minute == 0
+    assert s.auth.mode == "oidc"
+    assert s.auth.issuer == "https://idp.example.com/"
+    assert s.auth.audience == "api://rag"
+    assert s.auth.algorithms == ("RS256",)
+    assert s.auth.roles_claim == "realm_access.roles"
+    assert s.auth.admin_roles == ("rag-admin", "ops")
+    assert s.auth.user_roles == ("rag-user",)
 
 
 @pytest.mark.parametrize(
     "name,value",
-    [("ALLOW_ANONYMOUS", "maybe"), ("REQUEST_TIMEOUT_S", "0"), ("MAX_REQUEST_BYTES", "-1")],
+    [("AUTH_LEEWAY_S", "-1"), ("REQUEST_TIMEOUT_S", "0"), ("MAX_REQUEST_BYTES", "-1")],
 )
 def test_invalid_hardening_settings_raise(monkeypatch, name, value):
     monkeypatch.setenv(name, value)

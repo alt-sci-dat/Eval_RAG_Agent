@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from dotenv import load_dotenv
+
+from rag.auth import AuthConfig
 
 load_dotenv()
 
@@ -23,11 +25,11 @@ class Settings:
     gemini_api_key: str | None
     groq_api_key: str | None
     # --- API hardening (see README "Running in production") ---
-    # Comma-separated API keys accepted in the X-API-Key header. When empty, the
-    # API refuses to start unless ALLOW_ANONYMOUS=true (local development only).
-    api_keys: tuple[str, ...] = ()
-    allow_anonymous: bool = False
-    # Per-caller request budget (token bucket: refills continuously, bursts up to
+    # Per-user bearer-token auth and roles (see rag/auth.py and README
+    # "Authentication and roles"). The default, oidc, refuses to start until
+    # OIDC_ISSUER and OIDC_AUDIENCE are set.
+    auth: AuthConfig = field(default_factory=AuthConfig)
+    # Per-user request budget (token bucket: refills continuously, bursts up to
     # the per-minute amount). 0 disables rate limiting.
     rate_limit_per_minute: int = 30
     max_question_chars: int = 2000
@@ -39,18 +41,6 @@ class Settings:
     llm_max_retries: int = 2
 
 
-def _bool(name: str, default: bool = False) -> bool:
-    raw = os.getenv(name)
-    if raw is None or raw.strip() == "":
-        return default
-    value = raw.strip().lower()
-    if value in {"1", "true", "yes", "on"}:
-        return True
-    if value in {"0", "false", "no", "off"}:
-        return False
-    raise ValueError(f"{name} must be a boolean (true/false), got {raw!r}")
-
-
 def _csv(name: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in os.getenv(name, "").split(",") if part.strip())
 
@@ -58,6 +48,23 @@ def _csv(name: str) -> tuple[str, ...]:
 def _positive(name: str, value: float, *, allow_zero: bool = False) -> None:
     if value < 0 or (value == 0 and not allow_zero):
         raise ValueError(f"{name} must be {'>= 0' if allow_zero else '> 0'}, got {value}")
+
+
+def get_auth_config() -> AuthConfig:
+    leeway = int(os.getenv("AUTH_LEEWAY_S", "30"))
+    _positive("AUTH_LEEWAY_S", leeway, allow_zero=True)
+    return AuthConfig(
+        mode=os.getenv("AUTH_MODE", "oidc").strip().lower(),
+        issuer=os.getenv("OIDC_ISSUER", "").strip(),
+        audience=os.getenv("OIDC_AUDIENCE", "").strip(),
+        jwks_url=os.getenv("OIDC_JWKS_URL", "").strip(),
+        algorithms=_csv("OIDC_ALGORITHMS") or ("RS256",),
+        roles_claim=os.getenv("OIDC_ROLES_CLAIM", "roles").strip() or "roles",
+        admin_roles=_csv("AUTH_ADMIN_ROLES") or ("admin",),
+        user_roles=_csv("AUTH_USER_ROLES"),
+        dev_secret=os.getenv("DEV_JWT_SECRET", ""),
+        leeway_s=leeway,
+    )
 
 
 def get_settings() -> Settings:
@@ -90,8 +97,7 @@ def get_settings() -> Settings:
         top_k=int(os.getenv("TOP_K", "4")),
         gemini_api_key=os.getenv("GEMINI_API_KEY"),
         groq_api_key=os.getenv("GROQ_API_KEY"),
-        api_keys=_csv("API_KEYS"),
-        allow_anonymous=_bool("ALLOW_ANONYMOUS"),
+        auth=get_auth_config(),
         rate_limit_per_minute=rate_limit,
         max_question_chars=max_question,
         max_request_bytes=max_bytes,

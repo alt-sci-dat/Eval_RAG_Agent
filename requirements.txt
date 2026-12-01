@@ -60,7 +60,9 @@ colorama==0.4.6 ; os_name == 'nt' or sys_platform == 'win32'
     #   typer
     #   uvicorn
 cryptography==49.0.0
-    # via google-auth
+    # via
+    #   google-auth
+    #   pyjwt
 cuda-bindings==13.3.1 ; sys_platform == 'linux'
     # via torch
 cuda-pathfinder==1.5.5 ; sys_platform == 'linux'
@@ -413,6 +415,8 @@ pydub==0.25.1
     # via gradio
 pygments==2.20.0
     # via rich
+pyjwt==2.15.1
+    # via eval-rag-agent
 pypika==0.51.1
     # via chromadb
 pyproject-hooks==1.2.0

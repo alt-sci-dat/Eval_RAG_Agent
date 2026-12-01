@@ -4,19 +4,13 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Security, status
+from fastapi import Depends, FastAPI, HTTPException, Security, status
 from fastapi.concurrency import run_in_threadpool
-from fastapi.security import APIKeyHeader
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from rag.security import (
-    API_KEY_HEADER,
-    APIKeyAuth,
-    BodySizeLimitMiddleware,
-    RateLimiter,
-    caller_id,
-    retry_after_header,
-)
+from rag.auth import ROLE_ADMIN, ROLE_USER, AuthConfigError, Authenticator, AuthError, Principal
+from rag.security import BodySizeLimitMiddleware, RateLimiter, retry_after_header
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +28,14 @@ class QueryResponse(BaseModel):
     confident: bool
     groundedness: float
     sources: list[str]
+
+
+class MeResponse(BaseModel):
+    id: str
+    subject: str
+    issuer: str
+    name: str
+    roles: list[str]
 
 
 class ConfigError(RuntimeError):
@@ -56,19 +58,23 @@ def create_app(graph=None, settings=None) -> FastAPI:
 
         settings = get_settings()
 
-    auth = APIKeyAuth(settings.api_keys)
+    auth_config_error = ""
+    try:
+        authenticator: Authenticator | None = Authenticator(settings.auth)
+    except AuthConfigError as e:
+        authenticator = None
+        auth_config_error = str(e)
     limiter = RateLimiter(settings.rate_limit_per_minute)
     max_question_chars = min(settings.max_question_chars, _SCHEMA_MAX_QUESTION_CHARS)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        if not auth.enabled:
-            if not settings.allow_anonymous:
-                raise ConfigError(
-                    "No API keys configured. Set API_KEYS (comma-separated), or set "
-                    "ALLOW_ANONYMOUS=true for local development only."
-                )
-            logger.warning("ALLOW_ANONYMOUS=true: /query is open to unauthenticated callers")
+        if authenticator is None:
+            raise ConfigError(f"Unsafe auth configuration: {auth_config_error}")
+        if authenticator.mode == "none":
+            logger.warning("AUTH_MODE=none: the API is open to unauthenticated callers")
+        elif authenticator.mode == "dev":
+            logger.warning("AUTH_MODE=dev: tokens are signed with a shared dev secret")
         # Build the real graph on startup, unless one was injected (tests).
         if getattr(app.state, "graph", None) is None:
             app.state.graph = await run_in_threadpool(_build_default_graph, settings)
@@ -81,37 +87,45 @@ def create_app(graph=None, settings=None) -> FastAPI:
     if graph is not None:
         app.state.graph = graph
 
-    api_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False)
+    bearer = HTTPBearer(auto_error=False)
 
-    async def authorize(request: Request, api_key: str | None = Security(api_key_header)) -> str:
-        """Authenticates the caller and charges one request to their rate-limit bucket."""
-        if auth.enabled:
-            if not auth.check(api_key):
+    async def current_principal(
+        creds: HTTPAuthorizationCredentials | None = Security(bearer),
+    ) -> Principal:
+        """Authenticates the caller from their bearer token."""
+        if authenticator is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Auth is not configured")
+        token = creds.credentials if creds else None
+        try:
+            # JWKS fetches are blocking network calls; keep them off the event loop.
+            return await run_in_threadpool(authenticator.authenticate, token)
+        except AuthError as e:
+            raise HTTPException(e.status, e.detail, headers=e.headers) from None
+
+    def require_role(role: str):
+        async def dependency(principal: Principal = Depends(current_principal)) -> Principal:
+            if not principal.has_role(role):
+                err = AuthError(403, f"Requires the {role} role")
+                raise HTTPException(err.status, err.detail, headers=err.headers)
+            wait = limiter.acquire(principal.id)
+            if wait > 0:
                 raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Missing or invalid API key",
-                    headers={"WWW-Authenticate": API_KEY_HEADER},
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Rate limit exceeded",
+                    headers={"Retry-After": retry_after_header(wait)},
                 )
-        elif not settings.allow_anonymous:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "API keys not configured")
-        ident = caller_id(
-            api_key if auth.enabled else None, request.client.host if request.client else None
-        )
-        wait = limiter.acquire(ident)
-        if wait > 0:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Rate limit exceeded",
-                headers={"Retry-After": retry_after_header(wait)},
-            )
-        return ident
+            return principal
+
+        return dependency
 
     @app.get("/health")
     async def health() -> dict:
         return {"status": "ok"}
 
     @app.post("/query", response_model=QueryResponse)
-    async def query(req: QueryRequest, _caller: str = Depends(authorize)) -> QueryResponse:
+    async def query(
+        req: QueryRequest, _user: Principal = Depends(require_role(ROLE_USER))
+    ) -> QueryResponse:
         question = req.question.strip()
         if not question:
             raise HTTPException(422, "question must not be blank")
@@ -141,6 +155,28 @@ def create_app(graph=None, settings=None) -> FastAPI:
             groundedness=out.get("groundedness", 0.0),
             sources=[s for s in sources if s],
         )
+
+    @app.get("/me", response_model=MeResponse)
+    async def me(principal: Principal = Depends(require_role(ROLE_USER))) -> MeResponse:
+        """Who the API thinks the caller is, and their roles."""
+        return MeResponse(
+            id=principal.id,
+            subject=principal.subject,
+            issuer=principal.issuer,
+            name=principal.name,
+            roles=sorted(principal.roles),
+        )
+
+    @app.post("/admin/reload-index")
+    async def reload_index(admin: Principal = Depends(require_role(ROLE_ADMIN))) -> dict:
+        """Reopen the vector store and rebuild the graph, e.g. after scripts/build_index.py.
+
+        The new graph is built first and swapped in atomically, so in-flight and
+        concurrent queries keep working while it loads.
+        """
+        logger.info("Index reload requested by %s", admin.id)
+        app.state.graph = await run_in_threadpool(_build_default_graph, settings)
+        return {"status": "reloaded"}
 
     return app
 
