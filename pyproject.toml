@@ -68,6 +68,11 @@ no_implicit_optional = true
 module = ["datasets.*", "ragas.*", "gradio.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# Optional exporter from the `otlp` extra; CI type-checks without it installed.
+module = ["opentelemetry.exporter.*"]
+ignore_missing_imports = true
+
 [tool.coverage.run]
 source = ["src/rag"]
 branch = true
