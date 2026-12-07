@@ -342,7 +342,7 @@ opentelemetry-sdk==1.45.2
     #   eval-rag-agent
     #   opentelemetry-exporter-otlp-common
     #   opentelemetry-exporter-otlp-proto-grpc
-opentelemetry-semantic-conventions==0.66b2
+opentelemetry-semantic-conventions==0.66b3
     # via opentelemetry-sdk
 orjson==3.11.9
     # via
