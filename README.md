@@ -269,7 +269,8 @@ model families). Answer-relevancy embeddings use local `BAAI/bge-small-en-v1.5`
 (`JUDGE_EMBEDDING_MODEL`). The eval disables the Groq fallback so every scored
 answer comes from the model under test.
 
-**Gates.** `eval/thresholds.json` holds every pass/fail threshold:
+**Gates.** `eval/thresholds.json` holds the pass/fail thresholds for the
+17-question PR sample:
 
 | Metric | Gate | Scope |
 |---|---|---|
@@ -285,6 +286,10 @@ answer comes from the model under test.
 both models (cached between runs) and runs the eval on CPU. PRs and pushes to
 the default branch run a fixed stratified quarter of the set (17 questions);
 a nightly schedule and manual runs (Actions → CI → Run workflow) cover all 66.
+Full-set runs are gated by `eval/thresholds.full.json` instead, calibrated on
+eight nightly runs: the full set holds most of the hard unanswerable and
+adversarial rows, so its baseline sits below the PR sample's (faithfulness
+about 0.67-0.72 and adversarial 0.50, against 0.82 and 0.67 on the sample).
 The score table goes to the job summary and the full report is uploaded as an
 artifact. Swap models with the `EVAL_GENERATOR_MODEL`, `EVAL_GUARDRAIL_MODEL` and
 `EVAL_JUDGE_MODEL` repository variables. In CI the groundedness guardrail uses
