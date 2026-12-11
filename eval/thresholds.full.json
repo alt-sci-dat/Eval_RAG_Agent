@@ -1,0 +1,17 @@
+{
+  "_comment": "Gates for full-set runs (all 66 questions: nightly schedule and manual runs with fraction 1). eval/thresholds.json was calibrated on the 17-question PR sample, which leaves out most of the hard unanswerable and adversarial rows, so the full set never met it: 8 nightly runs on master 9084a37 (2026-12-03 to 2026-12-10) all failed on the same code that passed the PR sample. Full-set baseline over those runs (Llama 3.2 3B generator, Qwen 2.5 3B guardrail and judge): faithfulness 0.667-0.722, answer_relevancy 0.754-0.845, context_precision 0.872-0.888, answerable 0.860-0.884, unanswerable 0.909, adversarial 0.500 every run. Gates sit just below the worst night so run-to-run noise passes and a real regression fails; pass-rate gates allow one more miss than the baseline. Ratchet these up when the agent improves; lower them only with a reason in the PR.",
+  "min": {
+    "faithfulness": 0.63,
+    "answer_relevancy": 0.7,
+    "context_precision": 0.84,
+    "answerable_pass_rate": 0.83,
+    "unanswerable_pass_rate": 0.8,
+    "adversarial_pass_rate": 0.4
+  },
+  "max": {
+    "faithfulness_failed_fraction": 0.2,
+    "answer_relevancy_failed_fraction": 0.2,
+    "context_precision_failed_fraction": 0.2
+  },
+  "min_testset_size": 50
+}

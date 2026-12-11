@@ -79,6 +79,10 @@ jobs:
       # PRs and merges run a fixed stratified quarter (~17 questions); nightly
       # and manual runs cover all 66.
       EVAL_FRACTION: ${{ github.event_name == 'schedule' && '1' || inputs.fraction || '0.25' }}
+      # The PR sample and the full set have separate baselines (the full set
+      # holds most of the hard unanswerable and adversarial rows), so each is
+      # gated against its own file.
+      EVAL_THRESHOLDS: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.fraction == '1')) && 'eval/thresholds.full.json' || 'eval/thresholds.json' }}
       EVAL_MAX_WORKERS: "1"   # a CPU runner gains nothing from parallel calls
       EVAL_TIMEOUT: "900"
     steps:
@@ -120,8 +124,8 @@ jobs:
           [ "$GUARDRAIL_MODEL" = "$JUDGE_MODEL" ] || ollama pull "$GUARDRAIL_MODEL"
       - name: Build index
         run: uv run python scripts/build_index.py
-      - name: Run eval against eval/thresholds.json
-        run: uv run python scripts/run_eval.py
+      - name: Run eval against the gates for this sample size
+        run: uv run python scripts/run_eval.py --thresholds "$EVAL_THRESHOLDS"
       - name: Save model cache
         # Runs even when the eval fails, so the next run skips the downloads.
         if: always() && steps.models.outputs.cache-hit != 'true'
