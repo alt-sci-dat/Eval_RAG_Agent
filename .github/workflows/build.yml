@@ -20,9 +20,9 @@ jobs:
         run: uv lock --check
       - name: requirements.txt is the uv.lock export
         run: |
-          uv export --frozen --no-dev --extra ui --no-hashes --output-file requirements.txt
+          uv export --frozen --no-dev --extra ui --no-hashes --emit-index-url --output-file requirements.txt
           git diff --exit-code requirements.txt || {
-            echo "::error::requirements.txt is stale. Regenerate it with: uv export --frozen --no-dev --extra ui --no-hashes --output-file requirements.txt"
+            echo "::error::requirements.txt is stale. Regenerate it with: uv export --frozen --no-dev --extra ui --no-hashes --emit-index-url --output-file requirements.txt"
             exit 1
           }
 

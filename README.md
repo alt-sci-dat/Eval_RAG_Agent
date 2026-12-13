@@ -180,7 +180,7 @@ the proxy's address so client IPs are taken from `X-Forwarded-For`.
 Spaces) is generated from it, and CI fails if it drifts:
 
 ```bash
-uv export --frozen --no-dev --extra ui --no-hashes --output-file requirements.txt
+uv export --frozen --no-dev --extra ui --no-hashes --emit-index-url --output-file requirements.txt
 ```
 
 ---
