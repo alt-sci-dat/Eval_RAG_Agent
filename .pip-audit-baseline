@@ -22,3 +22,10 @@ PYSEC-2026-3815  # chromadb 1.5.9 -> none
 # diskcache: no fixed release exists. Unsafe pickle loading from a cache directory an
 # attacker can write to; pulled in only by ragas in the offline `eval` extra, not the API.
 PYSEC-2026-2447  # diskcache 5.6.3 -> none
+# orjson: no fixed release exists (advisories published 2026-12; 3.13.0, the latest,
+# is affected). Use-after-free on a released memoryview, key-hash collision on loads,
+# and a heap overflow on dumps of nested arrays. Not imported by this app's code; it
+# comes in through chromadb, gradio and langgraph-sdk. Upgrade as soon as a fix ships.
+PYSEC-2026-4403  # orjson 3.11.9 -> none
+PYSEC-2026-4405  # orjson 3.11.9 -> none
+PYSEC-2026-4406  # orjson 3.11.9 -> none

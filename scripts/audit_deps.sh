@@ -10,6 +10,11 @@ trap 'rm -rf "$tmp"' EXIT
 uv export --frozen --no-hashes --all-extras --no-emit-project \
   --format requirements-txt -o "$tmp/requirements.txt" >/dev/null
 
+# The CPU-only torch wheel carries a local version (2.15.0+cpu) that PyPI's
+# advisory data does not know, so pip-audit would skip torch. Audit it as the
+# upstream release it is built from.
+sed -i -E 's/^(torch==[^ ;+]+)\+cpu/\1/' "$tmp/requirements.txt"
+
 ignore_args=()
 while read -r id _; do
   [[ -z "$id" || "$id" == \#* ]] && continue

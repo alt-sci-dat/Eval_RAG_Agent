@@ -28,6 +28,9 @@ dependencies = [
     "redis>=5.0,<7",
     # JWT validation for per-user auth (OIDC access tokens); [crypto] adds RS/ES algorithms.
     "pyjwt[crypto]>=2.10.0,<3",
+    # Pulled in by sentence-transformers; listed directly only so the CPU-only
+    # source below applies (uv sources cover direct dependencies only).
+    "torch>=2.4",
 ]
 
 [project.optional-dependencies]
@@ -48,6 +51,18 @@ otlp = [
 # Gradio UI used by the Hugging Face Space (app.py). requirements.txt is generated
 # from uv.lock with this extra; see the README.
 ui = ["gradio>=4.0.0"]
+
+# CPU-only PyTorch on Linux. The default PyPI torch wheel for Linux pulls about
+# 3 GB of CUDA libraries that nothing here uses (embeddings run on CPU in the
+# container, CI and the Space), bloating the Docker image and CI installs.
+# macOS and Windows keep PyPI, whose wheels are already CPU-only.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]

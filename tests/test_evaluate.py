@@ -26,6 +26,22 @@ def test_testset_loads_with_required_keys():
     assert all("question" in r and "ground_truth" in r for r in ts)
 
 
+@pytest.mark.parametrize("path", ["eval/thresholds.full.json", "eval/thresholds.production.json"])
+def test_other_threshold_files_gate_the_same_metrics(path):
+    # A metric dropped from one gate file would silently stop being checked
+    # for that run type.
+    base = load_thresholds("eval/thresholds.json")
+    other = load_thresholds(path)
+    assert set(other["min"]) == set(base["min"])
+    assert set(other["max"]) == set(base["max"])
+
+
+def test_ci_gates_full_set_runs_with_full_thresholds():
+    ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "eval/thresholds.full.json" in ci
+    assert '--thresholds "$EVAL_THRESHOLDS"' in ci
+
+
 def test_testset_size_and_coverage():
     ts = load_testset("eval/testset.json")
     min_size = json.loads(Path("eval/thresholds.json").read_text())["min_testset_size"]
