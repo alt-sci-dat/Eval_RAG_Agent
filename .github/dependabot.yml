@@ -20,6 +20,13 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "ragas"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # orjson 3.12+ adds PYSEC-2026-4404 (no fixed release yet); held by the
+      # constraint in pyproject.toml. Drop both once orjson ships a fix.
+      - dependency-name: "orjson"
+        versions: [">=3.12"]
+      # torch comes from the PyTorch CPU index on Linux, which Dependabot cannot
+      # resolve (its update job fails on it). Bump torch by hand with `uv lock -P torch`.
+      - dependency-name: "torch"
 
   - package-ecosystem: "github-actions"
     directory: "/"

@@ -83,6 +83,7 @@ def test_ready_needs_no_api_key_and_health_stays_dependency_free():
 
 def test_index_check_recovers_after_collection_is_recreated(tmp_path):
     import chromadb
+    from chromadb.errors import NotFoundError
     from langchain_chroma import Chroma
 
     from rag.api import _index_check
@@ -93,7 +94,7 @@ def test_index_check_recovers_after_collection_is_recreated(tmp_path):
     check = _index_check(vs, "docs")
     check()
     client.delete_collection("docs")
-    with pytest.raises(Exception):
+    with pytest.raises(NotFoundError):
         check()  # gone: not ready
     client.create_collection("docs").add(ids=["b"], embeddings=[[0.0, 1.0]], documents=["y"])
     check()  # restored under a new id: ready again
@@ -268,7 +269,8 @@ def test_backup_verify_rejects_truncated_file(tmp_path):
     _seed(client, n=10)
     out = tmp_path / "b.jsonl.gz"
     chroma_backup.export(client, str(out), None)
-    lines = gzip.open(out, "rt").read().splitlines()
+    with gzip.open(out, "rt") as fh:
+        lines = fh.read().splitlines()
     bad = tmp_path / "bad.jsonl.gz"
     with gzip.open(bad, "wt") as fh:
         fh.write("\n".join(lines[:-1]) + "\n")

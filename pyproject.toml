@@ -56,6 +56,12 @@ ui = ["gradio>=4.0.0"]
 # 3 GB of CUDA libraries that nothing here uses (embeddings run on CPU in the
 # container, CI and the Space), bloating the Docker image and CI installs.
 # macOS and Windows keep PyPI, whose wheels are already CPU-only.
+[tool.uv]
+# orjson (via chromadb, gradio, langgraph-sdk) is held below 3.12: 3.12+ adds
+# PYSEC-2026-4404 on top of the unfixed advisories baselined in .pip-audit-baseline.
+# Drop this once orjson ships a fixed release.
+constraint-dependencies = ["orjson<3.12"]
+
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
@@ -74,6 +80,10 @@ packages = ["src/rag"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency markers are meant to be called in parameter defaults.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Security", "fastapi.params.Depends"]
 
 [tool.mypy]
 python_version = "3.11"

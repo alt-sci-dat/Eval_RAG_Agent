@@ -1,9 +1,9 @@
 import tempfile
 
-from rag.ingest import load_documents, chunk_documents
-from rag.vectorstore import get_embeddings, build_vectorstore
-from rag.graph import build_graph
 from rag.config import get_settings
+from rag.graph import build_graph
+from rag.ingest import chunk_documents, load_documents
+from rag.vectorstore import build_vectorstore, get_embeddings
 
 
 class _FakeLLM:

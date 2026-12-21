@@ -1,12 +1,13 @@
 import os
+
 import gradio as gr
 
 from rag.config import get_settings
 from rag.graph import build_graph
+from rag.ingest import chunk_documents, load_documents
 from rag.llm import get_grader_llm, get_llm
-from rag.vectorstore import get_embeddings, load_vectorstore, build_vectorstore
-from rag.ingest import load_documents, chunk_documents
 from rag.observability import configure_logging, configure_tracing
+from rag.vectorstore import build_vectorstore, get_embeddings, load_vectorstore
 
 configure_logging()
 configure_tracing()

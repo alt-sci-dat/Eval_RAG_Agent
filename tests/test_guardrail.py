@@ -1,4 +1,4 @@
-from rag.guardrail import parse_score, apply
+from rag.guardrail import apply, parse_score
 
 NOT_CONFIDENT = "I'm not confident enough to answer this from the documents."
 

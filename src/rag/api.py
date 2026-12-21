@@ -69,7 +69,7 @@ def _build_default_graph(settings):
                 emb, settings.chroma_dir, settings.collection_name, client=client
             )
             break
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if not settings.chroma_host or time.monotonic() > deadline:
                 raise
             logger.warning("Chroma at %s not reachable yet (%s); retrying", settings.chroma_host, exc)
@@ -184,6 +184,9 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
 
         return dependency
 
+    require_user = require_role(ROLE_USER)
+    require_admin = require_role(ROLE_ADMIN)
+
     @app.get("/health")
     async def health() -> dict:
         """Liveness: the process is up and serving. Checks no dependencies."""
@@ -216,7 +219,7 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
 
     @app.post("/query", response_model=QueryResponse)
     async def query(
-        req: QueryRequest, _user: Principal = Depends(require_role(ROLE_USER))
+        req: QueryRequest, _user: Principal = Depends(require_user)
     ) -> QueryResponse:
         question = req.question.strip()
         if not question:
@@ -235,7 +238,7 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
                 run_in_threadpool(app.state.graph.invoke, {"question": question}),
                 timeout=settings.request_timeout_s,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning("/query timed out after %.1fs", settings.request_timeout_s)
             raise HTTPException(
                 status.HTTP_504_GATEWAY_TIMEOUT, "Timed out while generating an answer"
@@ -249,7 +252,7 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
         )
 
     @app.get("/me", response_model=MeResponse)
-    async def me(principal: Principal = Depends(require_role(ROLE_USER))) -> MeResponse:
+    async def me(principal: Principal = Depends(require_user)) -> MeResponse:
         """Who the API thinks the caller is, and their roles."""
         return MeResponse(
             id=principal.id,
@@ -260,7 +263,7 @@ def create_app(graph=None, settings=None, ready_checks=None) -> FastAPI:
         )
 
     @app.post("/admin/reload-index")
-    async def reload_index(admin: Principal = Depends(require_role(ROLE_ADMIN))) -> dict:
+    async def reload_index(admin: Principal = Depends(require_admin)) -> dict:
         """Reopen the vector store and rebuild the graph, e.g. after scripts/build_index.py.
 
         The new graph is built first and swapped in atomically, so in-flight and

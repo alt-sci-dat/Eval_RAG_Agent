@@ -1,5 +1,6 @@
 import json
 from collections import Counter
+from datetime import UTC
 from pathlib import Path
 
 import pytest
@@ -251,7 +252,7 @@ def test_run_testset_can_stop_early_and_keep_answers():
 
 
 def test_history_keeps_latest_drops_stale_and_scores_rolling():
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from rag.evaluate import merge_history, rolling_scores
 
@@ -261,7 +262,7 @@ def test_history_keeps_latest_drops_stale_and_scores_rolling():
         {"id": "u1", "category": "unanswerable", "question": "q", "ground_truth": "g",
          "expected_behavior": "refuse"},
     ]
-    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    t0 = datetime(2026, 12, 1, tzinfo=UTC)
     rag = {"faithfulness": 0.5, "answer_relevancy": 0.5, "context_precision": 0.5}
     h = merge_history({}, [{"id": "a1", "answer": "red", "ragas": rag}], ts, t0, 14)
     h = merge_history(h, [{"id": "u1", "answer": "I don't know."}], ts, t0 + timedelta(days=1), 14)

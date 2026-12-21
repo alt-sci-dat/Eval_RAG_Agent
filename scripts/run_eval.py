@@ -18,7 +18,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from rag.config import get_settings
@@ -49,28 +49,28 @@ def _markdown(report: dict) -> str:
     lines = [
         f"## RAG eval: {status}",
         "",
-        f"Generator `{report['generator_model']}` · guardrail `{report['guardrail_model']}` "
+        (f"Generator `{report['generator_model']}` · guardrail `{report['guardrail_model']}` "
         f"· judge `{report['judge_model']}` "
-        f"· {report['questions_run']} of {report['testset_size']} questions",
+        f"· {report['questions_run']} of {report['testset_size']} questions"),
         "",
     ]
     if report.get("history"):
         h = report["history"]
         lines += [
-            f"Scores cover the latest result for {h['covered']} of {report['testset_size']} "
-            f"questions from the last {h['max_age_days']:g} days.",
+            (f"Scores cover the latest result for {h['covered']} of {report['testset_size']} "
+            f"questions from the last {h['max_age_days']:g} days."),
             "",
         ]
         if not h["gated"]:
             lines += [
-                f"**Not gated yet:** coverage is below {h['min_coverage']:.0%}; "
-                "the gate turns on once enough questions have been run.",
+                (f"**Not gated yet:** coverage is below {h['min_coverage']:.0%}; "
+                "the gate turns on once enough questions have been run."),
                 "",
             ]
     if report.get("stopped_early"):
         lines += [
-            f"**Stopped early** after {report['questions_run']} questions "
-            "(usually an exhausted API quota); scored what was answered.",
+            (f"**Stopped early** after {report['questions_run']} questions "
+            "(usually an exhausted API quota); scored what was answered."),
             "",
         ]
     lines += [
@@ -182,7 +182,7 @@ def main() -> None:
     if args.history:
         hist_path = Path(args.history)
         old = json.loads(hist_path.read_text()) if hist_path.exists() else {}
-        history = merge_history(old, records, testset, datetime.now(timezone.utc),
+        history = merge_history(old, records, testset, datetime.now(UTC),
                                 args.history_days)
         hist_path.parent.mkdir(parents=True, exist_ok=True)
         hist_path.write_text(json.dumps(history, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -194,7 +194,7 @@ def main() -> None:
     failures = assert_thresholds(scores, thresholds["min"], thresholds["max"])
 
     report = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "commit": os.getenv("GITHUB_SHA"),
         "generator_model": f"{s.llm_provider}:{gen_model}",
         "guardrail_model": s.guardrail_model or "(generator)",

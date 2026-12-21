@@ -1,4 +1,4 @@
-from rag.ingest import load_documents, chunk_documents
+from rag.ingest import chunk_documents, load_documents
 
 
 def test_load_documents_reads_corpus():

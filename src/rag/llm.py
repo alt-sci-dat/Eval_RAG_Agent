@@ -93,7 +93,7 @@ class ResilientLLM:
     def invoke(self, prompt: str) -> str:
         try:
             return _instrumented_invoke(self._primary, prompt, "primary")
-        except Exception as exc:  # noqa: BLE001 - resilience wrapper
+        except Exception as exc:
             if self._secondary is None:
                 raise
             METRICS.llm_fallbacks.inc()
