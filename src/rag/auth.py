@@ -252,9 +252,9 @@ class Authenticator:
     def _discover_jwks_url(self) -> str:
         url = self.config.issuer.rstrip("/") + "/.well-known/openid-configuration"
         try:
-            with urllib.request.urlopen(url, timeout=_NETWORK_TIMEOUT_S) as resp:  # noqa: S310
+            with urllib.request.urlopen(url, timeout=_NETWORK_TIMEOUT_S) as resp:
                 doc = json.load(resp)
-        except Exception:
+        except (OSError, ValueError):  # network/HTTP/timeout errors, or a non-JSON body
             raise AuthError(503, "Identity provider unavailable") from None
         if doc.get("issuer", "").rstrip("/") != self.config.issuer.rstrip("/"):
             raise AuthError(503, "Identity provider metadata does not match OIDC_ISSUER")

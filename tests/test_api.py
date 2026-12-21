@@ -22,7 +22,8 @@ ADMIN = _bearer("root", ["admin"])
 class _FakeApp:
     def invoke(self, state):
         class _Doc:
-            metadata = {"source": "auth.md"}
+            def __init__(self) -> None:
+                self.metadata = {"source": "auth.md"}
 
         return {
             "answer": "Access tokens expire after 60 minutes.",
@@ -90,9 +91,8 @@ def test_anonymous_mode_allows_no_token():
 )
 def test_startup_fails_with_unsafe_auth_config(auth):
     app = create_app(graph=_FakeApp(), settings=_settings(auth=auth))
-    with pytest.raises(ConfigError):
-        with TestClient(app):
-            pass
+    with pytest.raises(ConfigError), TestClient(app):
+        pass
 
 
 def test_me_reports_identity_and_roles():
@@ -115,10 +115,10 @@ def test_user_role_can_be_required():
 
 
 def test_reload_index_is_admin_only(monkeypatch):
-    import rag.api as api
+    from rag import api
 
     class _VS:
-        class _collection:  # noqa: N801 - mimics langchain-chroma's attribute
+        class _collection:
             @staticmethod
             def count():
                 return 1

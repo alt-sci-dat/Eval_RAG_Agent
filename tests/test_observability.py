@@ -18,7 +18,6 @@ from rag.observability import (
     request_usage_var,
 )
 
-
 AUTH_CFG = AuthConfig(mode="dev", dev_secret="test-secret-" + "x" * 32)
 AUTH = {"Authorization": f"Bearer {mint_dev_token(AUTH_CFG, 'alice')}"}
 

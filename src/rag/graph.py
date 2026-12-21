@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, TypedDict
+from collections.abc import Callable
+from typing import Any, TypedDict
 
 from langchain_core.documents import Document
 from langgraph.graph import END, START, StateGraph
-
 from opentelemetry import trace
 
 from rag.guardrail import apply, grade_with_raw

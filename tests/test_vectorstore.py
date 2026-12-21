@@ -1,7 +1,7 @@
 import tempfile
 
-from rag.ingest import load_documents, chunk_documents
-from rag.vectorstore import get_embeddings, build_vectorstore, retrieve
+from rag.ingest import chunk_documents, load_documents
+from rag.vectorstore import build_vectorstore, get_embeddings, retrieve
 
 
 def test_retrieval_finds_relevant_chunk():

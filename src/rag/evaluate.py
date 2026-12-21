@@ -67,7 +67,8 @@ def _validate_row(i: int, row: dict) -> None:
     for key in ("must_contain", "must_not_contain"):
         items = row.get(key, [])
         if not isinstance(items, list):
-            raise ValueError(f"{where}: '{key}' must be a list")
+            # One error type for every testset schema problem; callers catch ValueError.
+            raise ValueError(f"{where}: '{key}' must be a list")  # noqa: TRY004
         for item in items:
             alts = item if isinstance(item, list) else [item]
             if not alts or not all(isinstance(a, str) and a for a in alts):
@@ -154,7 +155,7 @@ def run_testset(app, testset: list[dict], stop_on_error: bool = False) -> list[d
     for row in testset:
         try:
             out = app.invoke({"question": row["question"]})
-        except Exception as exc:  # noqa: BLE001 - quota errors vary by provider
+        except Exception as exc:
             if not stop_on_error:
                 raise
             logger.warning("Stopping after %d of %d rows: %s", len(records), len(testset), exc)

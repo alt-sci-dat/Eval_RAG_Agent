@@ -39,8 +39,9 @@ def test_text_handles_langchain_v1_content_blocks():
     ]
     assert _text(SimpleNamespace(content=blocks)) == "Hello, world"
 def _settings(**kw):
-    from rag.config import get_settings
     import dataclasses
+
+    from rag.config import get_settings
 
     return dataclasses.replace(get_settings(), **kw)
 
@@ -54,6 +55,7 @@ def test_get_llm_without_fallback_has_no_secondary():
 
 def test_judge_requires_key_and_known_provider():
     import pytest
+
     from rag.llm import get_judge_llm
 
     with pytest.raises(ValueError, match="GROQ_API_KEY"):

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 
@@ -28,10 +30,9 @@ class SelfHealingChroma(Chroma):
         try:
             return super().similarity_search(*args, **kwargs)
         except Exception:  # noqa: BLE001
-            try:
+            # Still missing after a refresh: the retry below raises the real error.
+            with contextlib.suppress(Exception):
                 self.refresh_collection()
-            except Exception:  # noqa: BLE001
-                pass  # still missing: the retry raises the real error
             return super().similarity_search(*args, **kwargs)
 
 
